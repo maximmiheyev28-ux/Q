@@ -2,6 +2,7 @@ package com.maxai.assistant
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
+import android.content.Intent
 import android.graphics.Path
 import android.os.Bundle
 import android.view.accessibility.AccessibilityEvent
@@ -23,32 +24,26 @@ class MaxAccessibilityService : AccessibilityService() {
 
     fun executeCommand(raw: String): String {
         val command = raw.trim()
+        if (command.isBlank()) return "Введи команду."
         val lower = command.lowercase()
-        val blocked = listOf(
-            "оплат", "платёж", "платеж", "купить", "покуп", "перевод",
-            "отправ", "удал", "подтверд", "разрешить", "подпис"
-        )
+
+        // These operations always remain under direct user control.
+        val blocked = listOf("оплат", "платёж", "платеж", "купить", "покуп", "перевод",
+            "отправ", "удал", "подтверд", "подпис")
         if (blocked.any { lower.contains(it) }) {
             return "Это действие оставлено пользователю. Max AI не выполняет платежи, покупки, отправки, удаления и подтверждения."
         }
 
         return when {
-            lower == "назад" -> {
-                performGlobalAction(GLOBAL_ACTION_BACK)
-                "Выполнил: назад."
-            }
-            lower == "домой" || lower == "на главный экран" -> {
-                performGlobalAction(GLOBAL_ACTION_HOME)
-                "Открыл главный экран."
-            }
-            lower == "открыть уведомления" -> {
-                performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS)
-                "Открыл панель уведомлений."
-            }
-            lower == "быстрые настройки" -> {
-                performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS)
-                "Открыл быстрые настройки."
-            }
+            lower == "назад" -> globalAction(GLOBAL_ACTION_BACK, "Выполнил: назад.")
+            lower == "домой" || lower == "на главный экран" ->
+                globalAction(GLOBAL_ACTION_HOME, "Открыл главный экран.")
+            lower == "открыть уведомления" ->
+                globalAction(GLOBAL_ACTION_NOTIFICATIONS, "Открыл панель уведомлений.")
+            lower == "быстрые настройки" ->
+                globalAction(GLOBAL_ACTION_QUICK_SETTINGS, "Открыл быстрые настройки.")
+            lower.startsWith("открой приложение ") || lower.startsWith("запусти приложение ") ->
+                launchApp(command.substringAfter("приложение ", "").trim())
             lower.contains("свайп вверх") || lower == "смахни вверх" -> swipe("up")
             lower.contains("свайп вниз") || lower == "смахни вниз" -> swipe("down")
             lower.contains("свайп влево") || lower == "смахни влево" -> swipe("left")
@@ -58,8 +53,32 @@ class MaxAccessibilityService : AccessibilityService() {
             lower.startsWith("нажми ") -> clickByText(command.substringAfter("нажми ").trim())
             lower.startsWith("введи ") || lower.startsWith("напиши ") ->
                 typeIntoFocusedField(command.substringAfter(" ").trim())
-            lower.contains("что на экране") -> "Текст экрана: ${readVisibleText()}"
-            else -> "Не распознал команду. Примеры: назад, домой, открыть уведомления, быстрые настройки, свайп вверх, прокрути вниз, нажми Поиск, введи привет, что на экране."
+            lower == "что на экране" || lower == "прочитай экран" ->
+                "Текст экрана: ${readVisibleText()}"
+            else -> "Команда не распознана. Примеры: открой приложение YouTube, назад, домой, открыть уведомления, быстрые настройки, свайп вверх, прокрути вниз, нажми Поиск, введи привет, что на экране."
+        }
+    }
+
+    private fun globalAction(action: Int, success: String): String =
+        if (performGlobalAction(action)) success else "Android отклонил системное действие."
+
+    private fun launchApp(query: String): String {
+        if (query.isBlank()) return "Укажи название приложения."
+        val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val matches = packageManager.queryIntentActivities(launcher, 0)
+        val target = matches.firstOrNull {
+            it.loadLabel(packageManager).toString().equals(query, ignoreCase = true)
+        } ?: matches.firstOrNull {
+            it.loadLabel(packageManager).toString().contains(query, ignoreCase = true)
+        } ?: return "Не нашёл установленное приложение «$query»."
+        val intent = packageManager.getLaunchIntentForPackage(target.activityInfo.packageName)
+            ?: return "У приложения «$query» нет доступного способа запуска."
+        return try {
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            startActivity(intent)
+            "Открываю приложение «${target.loadLabel(packageManager)}»."
+        } catch (_: Exception) {
+            "Не удалось открыть приложение «$query»."
         }
     }
 
@@ -81,7 +100,6 @@ class MaxAccessibilityService : AccessibilityService() {
                 node.getChild(index)?.let(pending::addLast)
             }
         }
-
         return values.joinToString(" | ")
             .ifBlank { "Доступный текст не найден." }
             .take(5000)
@@ -89,56 +107,53 @@ class MaxAccessibilityService : AccessibilityService() {
 
     private fun scroll(forward: Boolean): String {
         val root = rootInActiveWindow ?: return "Не удалось получить активное окно."
-        val node = findScrollable(root) ?: return "Не нашёл прокручиваемую область."
+        val pending = java.util.ArrayDeque<AccessibilityNodeInfo>()
+        pending.add(root)
+        var target: AccessibilityNodeInfo? = null
+        var visited = 0
+        while (pending.isNotEmpty() && visited++ < 400) {
+            val node = pending.removeFirst()
+            if (node.isScrollable) {
+                target = node
+                break
+            }
+            for (i in 0 until node.childCount) node.getChild(i)?.let(pending::addLast)
+        }
+        val node = target ?: return "Не нашёл прокручиваемую область."
         val action = if (forward) AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
                      else AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
         return if (node.performAction(action)) "Прокрутил экран." else "Прокрутка недоступна."
     }
 
-    private fun findScrollable(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
-        if (node.isScrollable) return node
-        for (i in 0 until node.childCount) {
-            val found = node.getChild(i)?.let { findScrollable(it) }
-            if (found != null) return found
-        }
-        return null
-    }
-
     private fun swipe(direction: String): String {
-        val metrics = resources.displayMetrics
-        val width = metrics.widthPixels.toFloat()
-        val height = metrics.heightPixels.toFloat()
-        val centerX = width * 0.5f
-        val centerY = height * 0.5f
+        val width = resources.displayMetrics.widthPixels.toFloat()
+        val height = resources.displayMetrics.heightPixels.toFloat()
         val path = Path()
-        val (startX, startY, endX, endY) = when (direction) {
-            "up" -> floatArrayOf(centerX, height * 0.78f, centerX, height * 0.28f)
-            "down" -> floatArrayOf(centerX, height * 0.28f, centerX, height * 0.78f)
-            "left" -> floatArrayOf(width * 0.82f, centerY, width * 0.18f, centerY)
-            else -> floatArrayOf(width * 0.18f, centerY, width * 0.82f, centerY)
+        val points = when (direction) {
+            "up" -> floatArrayOf(width * .5f, height * .78f, width * .5f, height * .28f)
+            "down" -> floatArrayOf(width * .5f, height * .28f, width * .5f, height * .78f)
+            "left" -> floatArrayOf(width * .82f, height * .5f, width * .18f, height * .5f)
+            else -> floatArrayOf(width * .18f, height * .5f, width * .82f, height * .5f)
         }
-        path.moveTo(startX, startY)
-        path.lineTo(endX, endY)
+        path.moveTo(points[0], points[1])
+        path.lineTo(points[2], points[3])
         val gesture = GestureDescription.Builder()
             .addStroke(GestureDescription.StrokeDescription(path, 0, 350))
             .build()
-        val accepted = dispatchGesture(gesture, null, null)
-        return if (accepted) "Выполняю свайп." else "Android не разрешил выполнить жест."
+        return if (dispatchGesture(gesture, null, null)) "Жест отправлен Android."
+        else "Android не разрешил выполнить жест."
     }
 
     private fun clickByText(label: String): String {
         if (label.isBlank()) return "Укажи название элемента."
         val root = rootInActiveWindow ?: return "Нет доступа к экрану."
-        val matches = root.findAccessibilityNodeInfosByText(label)
-        val node = matches.firstOrNull()
+        val node = root.findAccessibilityNodeInfosByText(label).firstOrNull()
             ?: return "Элемент «$label» не найден."
+        if (node.isPassword) return "Нажатие на защищённое поле заблокировано."
         var target: AccessibilityNodeInfo? = node
         while (target != null && !target.isClickable) target = target.parent
-        return if (target?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true) {
-            "Нажал «$label»."
-        } else {
-            "Элемент найден, но Android не разрешил нажатие."
-        }
+        return if (target?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true)
+            "Нажал «$label»." else "Элемент найден, но Android не разрешил нажатие."
     }
 
     private fun typeIntoFocusedField(value: String): String {
