@@ -12,15 +12,11 @@ android {
         applicationId = "com.maxai.assistant"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "1.2.0"
-
-        // Max AI is optimized for the user's Galaxy S25 Ultra (ARM64).
-        // Omitting x86_64 reduces native build time and APK size.
+        versionCode = 4
+        versionName = "1.3.0"
         ndk {
             abiFilters += listOf("arm64-v8a")
         }
-
         externalNativeBuild {
             cmake {
                 arguments += listOf(
@@ -59,4 +55,5 @@ android {
 dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("org.jsoup:jsoup:1.18.3")
+    implementation("cz.adaptech.tesseract4android:tesseract4android:4.9.0")
 }

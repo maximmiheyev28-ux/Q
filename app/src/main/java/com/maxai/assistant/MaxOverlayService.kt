@@ -31,8 +31,12 @@ class MaxOverlayService : Service() {
     private var overlayView: View? = null
     private var promptInput: EditText? = null
     private var answerView: TextView? = null
+    private var planControls: LinearLayout? = null
+    private var runPlanButton: Button? = null
     private var expanded = false
     private var draft = ""
+    private var pendingPlan: ActionPlan? = null
+    private var planRunning = false
 
     override fun onCreate() {
         super.onCreate()
@@ -49,11 +53,7 @@ class MaxOverlayService : Service() {
         try {
             val notification = buildNotification()
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                startForeground(
-                    NOTIFICATION_ID,
-                    notification,
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
-                )
+                startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
             } else {
                 startForeground(NOTIFICATION_ID, notification)
             }
@@ -68,9 +68,7 @@ class MaxOverlayService : Service() {
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
-                CHANNEL_ID,
-                "Max AI — плавающая панель",
-                NotificationManager.IMPORTANCE_LOW
+                CHANNEL_ID, "Max AI — плавающая панель", NotificationManager.IMPORTANCE_LOW
             ).apply {
                 description = "Показывает, что пользователь включил плавающую панель Max AI."
             }
@@ -80,9 +78,7 @@ class MaxOverlayService : Service() {
 
     private fun buildNotification(): Notification {
         val openApp = PendingIntent.getActivity(
-            this,
-            1,
-            Intent(this, MainActivity::class.java),
+            this, 1, Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -106,23 +102,17 @@ class MaxOverlayService : Service() {
     }
 
     private fun renderOverlay() {
-        overlayView?.let {
-            try { windowManager.removeView(it) } catch (_: Exception) {}
-        }
-
+        overlayView?.let { try { windowManager.removeView(it) } catch (_: Exception) {} }
         val root = if (expanded) createExpandedPanel() else createCollapsedPill()
         overlayView = root
         val flags = if (expanded) {
-            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
         } else {
-            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
         }
-
         val params = WindowManager.LayoutParams(
-            if (expanded) dp(326) else dp(150),
+            if (expanded) dp(340) else dp(150),
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             flags,
@@ -132,12 +122,7 @@ class MaxOverlayService : Service() {
             y = dp(24)
             softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
         }
-
-        try {
-            windowManager.addView(root, params)
-        } catch (_: Exception) {
-            stopSelf()
-        }
+        try { windowManager.addView(root, params) } catch (_: Exception) { stopSelf() }
     }
 
     private fun createCollapsedPill(): View {
@@ -183,7 +168,7 @@ class MaxOverlayService : Service() {
         panel.addView(header)
 
         promptInput = EditText(this).apply {
-            hint = "Спроси что-нибудь или дай команду…"
+            hint = "Спроси или опиши задачу…"
             setText(draft)
             setTextColor(Color.WHITE)
             setHintTextColor(0xFF8391A8.toInt())
@@ -198,21 +183,33 @@ class MaxOverlayService : Service() {
         ).apply { topMargin = dp(8) })
 
         panel.addView(TextView(this).apply {
-            text = "Локальный режим · без облачного ИИ"
+            text = "Локальный режим · модель работает на телефоне"
             textSize = 11f
             setTextColor(0xFF8FABC8.toInt())
             setPadding(0, dp(6), 0, dp(4))
         })
-        val actions = LinearLayout(this).apply {
+
+        val rowOne = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
         }
-        actions.addView(smallButton("Голос") { launchSpeechCapture() },
-            LinearLayout.LayoutParams(0, dp(44), 1f))
-        actions.addView(smallButton("Отправить") {
+        rowOne.addView(smallButton("Голос") { launchSpeechCapture() },
+            LinearLayout.LayoutParams(0, dp(42), 1f))
+        rowOne.addView(smallButton("Спросить") {
             submitPrompt(promptInput?.text?.toString().orEmpty())
-        }, LinearLayout.LayoutParams(0, dp(44), 1f))
-        panel.addView(actions)
+        }, LinearLayout.LayoutParams(0, dp(42), 1f))
+        panel.addView(rowOne)
+
+        val rowTwo = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        rowTwo.addView(smallButton("Задача") {
+            createPlan(promptInput?.text?.toString().orEmpty())
+        }, LinearLayout.LayoutParams(0, dp(42), 1f))
+        rowTwo.addView(smallButton("Анализ экрана") { analyzeScreen() },
+            LinearLayout.LayoutParams(0, dp(42), 1f))
+        panel.addView(rowTwo)
 
         answerView = TextView(this).apply {
             text = "Готов к запросу."
@@ -226,8 +223,19 @@ class MaxOverlayService : Service() {
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
         ))
 
+        planControls = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            visibility = View.GONE
+        }
+        val runButton = smallButton("Выполнить план") { runPendingPlan() }
+        runPlanButton = runButton
+        planControls?.addView(runButton, LinearLayout.LayoutParams(0, dp(44), 1f))
+        planControls?.addView(smallButton("Отмена") { cancelPendingPlan() },
+            LinearLayout.LayoutParams(0, dp(44), 1f))
+        panel.addView(planControls)
+
         panel.addView(TextView(this).apply {
-            text = "Голос включается только после нажатия кнопки. Действия на экране подтверждаются отдельными командами пользователя."
+            text = "План запускается только после твоего подтверждения. Платежи, покупки, отправка и удаление заблокированы."
             textSize = 10f
             setTextColor(0xFF8594AB.toInt())
             setPadding(0, dp(8), 0, 0)
@@ -269,15 +277,21 @@ class MaxOverlayService : Service() {
             answerView?.text = "Сначала введи запрос."
             return
         }
+        pendingPlan = null
+        planControls?.visibility = View.GONE
         draft = prompt
 
         val localService = MaxAccessibilityService.instance
+        val isScreenRequest = listOf("что на экране", "проанализируй экран", "прочитай экран", "посмотри экран")
+            .any { prompt.contains(it, ignoreCase = true) }
+        if (isScreenRequest) {
+            analyzeScreen(prompt)
+            return
+        }
+
         if (localService != null) {
             val localResult = localService.executeCommand(prompt)
-            val wantsScreenAnalysis = prompt.contains("что на экране", ignoreCase = true) ||
-                prompt.contains("проанализируй экран", ignoreCase = true) ||
-                prompt.contains("прочитай экран", ignoreCase = true)
-            if (!wantsScreenAnalysis && !localResult.startsWith("Не распознал команду")) {
+            if (localResult != "Команда не распознана.") {
                 answerView?.text = localResult
                 return
             }
@@ -288,6 +302,85 @@ class MaxOverlayService : Service() {
         LocalModelRuntime.generate(this, prompt, screenText) { text, _ ->
             mainHandler.post { answerView?.text = text }
         }
+    }
+
+    private fun analyzeScreen(request: String = "Проанализируй текущий экран: что отображается и что можно сделать?") {
+        val service = MaxAccessibilityService.instance
+        if (service == null) {
+            answerView?.text = "Сначала включи службу Max AI в настройках специальных возможностей."
+            return
+        }
+        answerView?.text = "Делаю снимок и распознаю экран локально…"
+        service.captureScreenText { screenText ->
+            LocalModelRuntime.generate(this, request, screenText) { text, _ ->
+                mainHandler.post { answerView?.text = text }
+            }
+        }
+    }
+
+    private fun createPlan(raw: String) {
+        val task = raw.trim()
+        if (task.isBlank()) {
+            answerView?.text = "Опиши задачу, которую нужно выполнить."
+            return
+        }
+        val service = MaxAccessibilityService.instance
+        if (service == null) {
+            answerView?.text = "Сначала включи службу Max AI в настройках специальных возможностей."
+            return
+        }
+
+        pendingPlan = null
+        planControls?.visibility = View.GONE
+        runPlanButton?.isEnabled = true
+        answerView?.text = "Локальная модель анализирует задачу и текущий экран…"
+        service.captureScreenText { screenText ->
+            LocalModelRuntime.createPlan(this, task, screenText) { text, complete ->
+                mainHandler.post {
+                    answerView?.text = if (complete) {
+                        try {
+                            val plan = ActionPlanParser.parse(text)
+                            pendingPlan = plan
+                            planControls?.visibility = View.VISIBLE
+                            plan.preview()
+                        } catch (error: Exception) {
+                            planControls?.visibility = View.GONE
+                            "Не удалось подготовить безопасный план: ${error.message ?: "ошибка формата"}\n\nОтвет модели:\n$text"
+                        }
+                    } else {
+                        "Составляю план локально…\n$text"
+                    }
+                }
+            }
+        }
+    }
+
+    private fun runPendingPlan() {
+        val plan = pendingPlan ?: return
+        if (planRunning) return
+        val service = MaxAccessibilityService.instance
+        if (service == null) {
+            answerView?.text = "Служба специальных возможностей отключена."
+            return
+        }
+        planRunning = true
+        runPlanButton?.isEnabled = false
+        ActionPlanRunner.execute(service, plan) { report, complete ->
+            mainHandler.post {
+                answerView?.text = report
+                if (complete) {
+                    planRunning = false
+                    pendingPlan = null
+                    planControls?.visibility = View.GONE
+                }
+            }
+        }
+    }
+
+    private fun cancelPendingPlan() {
+        pendingPlan = null
+        planControls?.visibility = View.GONE
+        answerView?.text = "План отменён. Ничего не выполнялось."
     }
 
     fun acceptRecognizedSpeech(text: String) {
@@ -303,9 +396,7 @@ class MaxOverlayService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
-        overlayView?.let {
-            try { windowManager.removeView(it) } catch (_: Exception) {}
-        }
+        overlayView?.let { try { windowManager.removeView(it) } catch (_: Exception) {} }
         overlayView = null
         if (current === this) current = null
         super.onDestroy()
@@ -319,11 +410,16 @@ class MaxOverlayService : Service() {
 
         fun start(context: Context) {
             val intent = Intent(context, MaxOverlayService::class.java)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                context.startForegroundService(intent)
-            } else {
-                context.startService(intent)
-            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(intent)
+            else context.startService(intent)
+        }
+
+        fun hideTemporarily() {
+            current?.mainHandler?.post { current?.overlayView?.visibility = View.INVISIBLE }
+        }
+
+        fun restoreAfterCapture() {
+            current?.mainHandler?.post { current?.overlayView?.visibility = View.VISIBLE }
         }
 
         fun deliverVoiceResult(text: String) {

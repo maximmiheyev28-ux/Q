@@ -55,6 +55,13 @@ class MainActivity : Activity() {
         }, match())
         page.addView(actionButton("Выбрать GGUF-модель") { chooseModel() }, marginTop())
         page.addView(actionButton("Скачать Qwen3 4B · около 2,5 ГБ") { confirmModelDownload() }, marginTop())
+        page.addView(actionButton("Установить OCR · русский + английский") { installOcrLanguages() }, marginTop())
+        page.addView(TextView(this).apply {
+            text = ScreenOcr.status(this@MainActivity)
+            textSize = 12f
+            setTextColor(0xFF8F9DB3.toInt())
+            setPadding(0, dp(6), 0, dp(10))
+        }, match())
         page.addView(TextView(this).apply {
             text = "Модель хранится отдельным файлом на устройстве. Max AI проверяет формат и сохраняет доступ к нему. Ответы генерируются локально через llama.cpp; облачный ИИ не используется."
             textSize = 12f
@@ -87,6 +94,8 @@ class MainActivity : Activity() {
         page.addView(promptInput, match())
         page.addView(actionButton("Голосовой ввод") { startVoiceInput() }, marginTop())
         page.addView(actionButton("Спросить Max AI") { askAi() }, marginTop())
+        page.addView(actionButton("Спланировать и выполнить задачу") { createActionPlan() }, marginTop())
+        page.addView(actionButton("Проанализировать экран (OCR)") { analyzeScreen() }, marginTop())
         page.addView(actionButton("Выполнить простую команду экрана") { runLocalCommand() }, marginTop())
 
         resultView = TextView(this).apply {
@@ -236,6 +245,84 @@ class MainActivity : Activity() {
             runOnUiThread { if (!isFinishing) resultView.text = text }
         }
     }
+
+    private fun installOcrLanguages() {
+        resultView.text = "Скачиваю локальные OCR-модели русского и английского…"
+        ioExecutor.execute {
+            try {
+                ScreenOcr.downloadLanguageData(this) { status ->
+                    runOnUiThread { if (!isFinishing) resultView.text = status }
+                }
+                runOnUiThread {
+                    if (!isFinishing) resultView.text = "OCR установлен. " + ScreenOcr.status(this)
+                }
+            } catch (error: Exception) {
+                runOnUiThread {
+                    if (!isFinishing) resultView.text = "Ошибка установки OCR: ${error.message ?: "ошибка загрузки"}"
+                }
+            }
+        }
+    }
+
+    private fun analyzeScreen() {
+        val service = MaxAccessibilityService.instance
+        if (service == null) {
+            resultView.text = "Сначала включи службу Max AI в настройках специальных возможностей."
+            return
+        }
+        resultView.text = "Снимок экрана обрабатывается локально…"
+        service.captureScreenText { screenText ->
+            LocalModelRuntime.generate(
+                this,
+                "Подробно проанализируй текущий экран. Опиши содержимое, важные элементы, текст и доступные действия. Не выполняй действия.",
+                screenText
+            ) { answer, _ ->
+                runOnUiThread { if (!isFinishing) resultView.text = answer }
+            }
+        }
+    }
+
+    private fun createActionPlan() {
+        val task = promptInput.text.toString().trim()
+        if (task.isBlank()) {
+            resultView.text = "Сначала опиши задачу."
+            return
+        }
+        val service = MaxAccessibilityService.instance
+        if (service == null) {
+            resultView.text = "Сначала включи службу Max AI в настройках специальных возможностей."
+            return
+        }
+        resultView.text = "Модель анализирует задачу и экран…"
+        service.captureScreenText { screenText ->
+            LocalModelRuntime.createPlan(this, task, screenText) { raw, complete ->
+                if (complete) {
+                    runOnUiThread {
+                        if (isFinishing) return@runOnUiThread
+                        try {
+                            val plan = ActionPlanParser.parse(raw)
+                            AlertDialog.Builder(this)
+                                .setTitle("План Max AI")
+                                .setMessage(plan.preview())
+                                .setNegativeButton("Отмена", null)
+                                .setPositiveButton("Выполнить") { _, _ ->
+                                    resultView.text = "Выполняю подтверждённый план…"
+                                    ActionPlanRunner.execute(service, plan) { report, _ ->
+                                        runOnUiThread { if (!isFinishing) resultView.text = report }
+                                    }
+                                }
+                                .show()
+                        } catch (error: Exception) {
+                            resultView.text = "Не удалось составить план: ${error.message ?: "ошибка формата"}"
+                        }
+                    }
+                } else {
+                    runOnUiThread { if (!isFinishing) resultView.text = "Составляю план локально…" }
+                }
+            }
+        }
+    }
+
     private fun runLocalCommand() {
         val command = promptInput.text.toString().trim()
         if (command.isBlank()) {
