@@ -435,6 +435,8 @@ Java_com_arm_aichat_internal_InferenceEngineImpl_processUserPromptWithImage(
         jbyteArray jimage,
         jint n_predict
 ) {
+    reset_short_term_states();
+
     if (g_mtmd_ctx == nullptr || jimage == nullptr) {
         LOGe("%s: Vision input requested without a loaded mmproj model", __func__);
         return 3;
