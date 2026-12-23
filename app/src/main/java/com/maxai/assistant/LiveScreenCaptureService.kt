@@ -238,7 +238,7 @@ class LiveScreenCaptureService : Service() {
             .setContentTitle("Max AI наблюдает за экраном")
             .setContentText("Кадры распознаются локально на устройстве.")
             .setOngoing(true)
-            .addAction(Notification.Action.Builder(null, "Остановить", stopIntent).build())
+            .addAction(android.R.drawable.ic_media_pause, "Остановить", stopIntent)
             .build()
     }
 
