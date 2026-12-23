@@ -11,6 +11,8 @@ import android.content.pm.ServiceInfo
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.IBinder
 import android.provider.Settings
 import android.text.method.LinkMovementMethod
@@ -27,6 +29,7 @@ import java.util.concurrent.Executors
 
 class MaxOverlayService : Service() {
     private val worker = Executors.newSingleThreadExecutor()
+    private val mainHandler = Handler(Looper.getMainLooper())
     private lateinit var windowManager: WindowManager
     private var overlayView: View? = null
     private var promptInput: EditText? = null
@@ -300,7 +303,7 @@ class MaxOverlayService : Service() {
             } catch (e: Exception) {
                 "Ошибка: " + (e.message ?: "не удалось связаться с ИИ")
             }
-            runOnUiThread {
+            mainHandler.post {
                 answerView?.text = result
                 answerView?.autoLinkMask = Linkify.WEB_URLS
             }
