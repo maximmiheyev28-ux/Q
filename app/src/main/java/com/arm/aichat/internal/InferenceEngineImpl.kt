@@ -238,6 +238,7 @@ internal class InferenceEngineImpl private constructor(
         }
 
         try {
+            _cancelGeneration = false
             Log.i(TAG, if (imageJpeg == null) "Sending text prompt..." else "Sending local image prompt...")
             _readyForSystemPrompt = false
             _state.value = InferenceEngine.State.ProcessingUserPrompt
