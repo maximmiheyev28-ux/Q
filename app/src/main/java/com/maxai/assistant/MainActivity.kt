@@ -155,7 +155,7 @@ class MainActivity : Activity() {
             if (uri != null) {
                 try {
                     contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    LocalModelStore.import(this, uri)
+                    LocalModelStore.saveModel(this, uri)
                     resultView.text = LocalModelStore.status(this)
                 } catch (e: Exception) {
                     resultView.text = "Не удалось открыть GGUF-файл: " + (e.message ?: "ошибка")
