@@ -46,6 +46,7 @@ class LiveScreenCaptureService : Service() {
     private val screenChangeDetector = ScreenChangeDetector()
     private var lastAutomaticAnalysisAt = 0L
     private var lastVisionCacheAt = 0L
+    private var lastChangeStatusAt = 0L
 
     private val projectionCallback = object : MediaProjection.Callback() {
         override fun onStop() {
@@ -212,7 +213,10 @@ class LiveScreenCaptureService : Service() {
                             MaxOverlayService.updateLiveStatus(observation.take(150))
                         }
                     }
-                } else if (change?.isSignificant == true) {
+                } else if (change?.isSignificant == true &&
+                    now - lastChangeStatusAt >= CHANGE_STATUS_INTERVAL_MS
+                ) {
+                    lastChangeStatusAt = now
                     MaxOverlayService.updateLiveStatus("ЭКРАН LIVE · изменение обнаружено, жду окна анализа")
                 }
 
@@ -380,6 +384,7 @@ class LiveScreenCaptureService : Service() {
         private const val FRAME_INTERVAL_MS = 800L
         private const val AUTO_ANALYSIS_INTERVAL_MS = 12_000L
         private const val VISION_CACHE_INTERVAL_MS = 2_000L
+        private const val CHANGE_STATUS_INTERVAL_MS = 5_000L
         private const val MAX_CONTEXT_CHARS = 9_000
         private const val MAX_OBSERVATION_CHARS = 1_000
 
