@@ -163,7 +163,7 @@ class LiveScreenCaptureService : Service() {
 
             if (!ScreenOcr.isReady(applicationContext)) {
                 val accessibleText = MaxAccessibilityService.instance?.readVisibleText().orEmpty()
-                if (accessibleText.isNotBlank()) {
+                if (accessibleText.isNotBlank() && !accessibleText.startsWith("Нет доступа")) {
                     latestText = accessibleText
                     latestCaptureAt = now
                 }
