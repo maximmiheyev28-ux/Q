@@ -23,7 +23,9 @@
 #endif
 
 static inline int ai_should_log(int prio) {
-    return __android_log_is_loggable(prio, LOG_TAG, LOG_MIN_LEVEL);
+    // __android_log_is_loggable was added in API 30. Keep the native runtime
+    // compatible with the app minSdk (26) using the compile-time log level.
+    return prio >= LOG_MIN_LEVEL;
 }
 
 #if LOG_MIN_LEVEL <= ANDROID_LOG_VERBOSE
