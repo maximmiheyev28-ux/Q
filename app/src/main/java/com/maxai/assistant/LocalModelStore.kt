@@ -13,7 +13,7 @@ object LocalModelStore {
     private const val KEY_NAME = "model_name"
     private const val KEY_SIZE = "model_size"
 
-    fun import(context: Context, uri: Uri): LocalModelInfo {
+    fun saveModel(context: Context, uri: Uri): LocalModelInfo {
         val resolver = context.contentResolver
         val header = resolver.openInputStream(uri)?.use { input ->
             ByteArray(4).also { bytes ->
