@@ -73,6 +73,9 @@ class MainActivity : Activity() {
             stopService(Intent(this, MaxOverlayService::class.java))
             resultView.text = "Плавающая панель остановлена."
         }, marginTop())
+        page.addView(actionButton("Включить анализ текста экрана") {
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        }, marginTop())
 
         page.addView(sectionTitle("Команда в приложении"), LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
