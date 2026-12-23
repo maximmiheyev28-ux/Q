@@ -147,7 +147,7 @@ class MaxOverlayService : Service() {
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(14), dp(16), dp(14))
-            background = roundedBackground(0xFF0B101B.toInt(), 0xFF3B4D68.toInt(), 24f)
+            background = roundedBackground(0xFFFBFCFE.toInt(), 0xFFE4E9F0.toInt(), 24f)
             elevation = dp(16).toFloat()
         }
 
@@ -158,7 +158,7 @@ class MaxOverlayService : Service() {
         header.addView(TextView(this).apply {
             text = "MAX AI"
             textSize = 18f
-            setTextColor(0xFF7DD3FC.toInt())
+            setTextColor(0xFF151B26.toInt())
             letterSpacing = 0.08f
         }, LinearLayout.LayoutParams(0, dp(42), 1f))
         header.addView(smallButton("—") {
@@ -173,7 +173,7 @@ class MaxOverlayService : Service() {
         liveStatusView = TextView(this).apply {
             text = if (LiveScreenCaptureService.isRunning) "ЭКРАН LIVE · наблюдение активно" else "ЭКРАН: ожидание нажатия на остров"
             textSize = 11f
-            setTextColor(0xFF7DD3FC.toInt())
+            setTextColor(0xFF087CFA.toInt())
             setPadding(0, dp(2), 0, dp(8))
         }
         panel.addView(liveStatusView)
@@ -181,13 +181,13 @@ class MaxOverlayService : Service() {
         promptInput = EditText(this).apply {
             hint = "Спроси или опиши задачу…"
             setText(draft)
-            setTextColor(Color.WHITE)
-            setHintTextColor(0xFF8391A8.toInt())
+            setTextColor(0xFF202632.toInt())
+            setHintTextColor(0xFF929BA7.toInt())
             textSize = 15f
             minLines = 2
             maxLines = 4
             setPadding(dp(10), dp(8), dp(10), dp(8))
-            setBackgroundColor(0xFF1A2638.toInt())
+            background = roundedBackground(0xFFF2F5F9.toInt(), 0xFFE5EAF1.toInt(), 14f)
         }
         panel.addView(promptInput, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
@@ -196,7 +196,7 @@ class MaxOverlayService : Service() {
         panel.addView(TextView(this).apply {
             text = "Локальный режим · модель работает на телефоне"
             textSize = 11f
-            setTextColor(0xFF8FABC8.toInt())
+            setTextColor(0xFF778191.toInt())
             setPadding(0, dp(6), 0, dp(4))
         })
 
@@ -225,7 +225,7 @@ class MaxOverlayService : Service() {
         answerView = TextView(this).apply {
             text = "Готов к запросу."
             textSize = 13f
-            setTextColor(0xFFE2EAF6.toInt())
+            setTextColor(0xFF303846.toInt())
             setPadding(0, dp(12), 0, dp(2))
             autoLinkMask = Linkify.WEB_URLS
             movementMethod = LinkMovementMethod.getInstance()
@@ -248,7 +248,7 @@ class MaxOverlayService : Service() {
         panel.addView(TextView(this).apply {
             text = "План запускается только после твоего подтверждения. Платежи, покупки, отправка и удаление заблокированы."
             textSize = 10f
-            setTextColor(0xFF8594AB.toInt())
+            setTextColor(0xFF7E8795.toInt())
             setPadding(0, dp(8), 0, 0)
         })
         return panel
@@ -258,8 +258,9 @@ class MaxOverlayService : Service() {
         text = label
         isAllCaps = false
         textSize = 12f
-        setTextColor(Color.WHITE)
-        setBackgroundColor(0xFF263B59.toInt())
+        setTextColor(0xFF2467B5.toInt())
+        background = roundedBackground(0xFFEAF2FC.toInt(), 0xFFDCE7F5.toInt(), 15f)
+        stateListAnimator = null
         setOnClickListener { action() }
     }
 
