@@ -36,7 +36,9 @@ class MaxOverlayService : Service() {
     private var answerView: TextView? = null
     private var webSearchSwitch: Switch? = null
     private var expanded = false
-    private var draft = ""\n    // Short-lived conversation context; cleared when the overlay service stops.\n    private val conversation = mutableListOf<ChatTurn>()
+    private var draft = ""
+    // Short-lived conversation context; cleared when the overlay service stops.
+    private val conversation = mutableListOf<ChatTurn>()
 
     override fun onCreate() {
         super.onCreate()
