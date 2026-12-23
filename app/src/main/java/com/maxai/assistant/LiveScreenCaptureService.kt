@@ -348,6 +348,9 @@ class LiveScreenCaptureService : Service() {
         latestCaptureAt = 0L
         latestVisionFrameJpeg = null
         latestVisionFrameAt = 0L
+        latestVisionObservation = ""
+        latestVisionObservationAt = 0L
+        screenChangeDetector.reset()
         MaxOverlayService.updateLiveStatus("ЭКРАН LIVE · выключен")
         super.onDestroy()
     }
@@ -362,11 +365,15 @@ class LiveScreenCaptureService : Service() {
         private const val CHANNEL_ID = "max_ai_screen_capture"
         private const val NOTIFICATION_ID = 8402
         private const val MAX_CAPTURE_DIMENSION = 1280
-        private const val FRAME_INTERVAL_MS = 1_800L
+        private const val FRAME_INTERVAL_MS = 800L
+        private const val AUTO_ANALYSIS_INTERVAL_MS = 12_000L
         private const val MAX_CONTEXT_CHARS = 9_000
+        private const val MAX_OBSERVATION_CHARS = 1_000
 
         @Volatile private var latestVisionFrameJpeg: ByteArray? = null
         @Volatile private var latestVisionFrameAt: Long = 0L
+        @Volatile private var latestVisionObservation: String = ""
+        @Volatile private var latestVisionObservationAt: Long = 0L
 
         @Volatile var isRunning: Boolean = false
             private set
@@ -377,6 +384,16 @@ class LiveScreenCaptureService : Service() {
             val age = SystemClock.elapsedRealtime() - latestVisionFrameAt
             if (age > 6_000L) return null
             return latestVisionFrameJpeg?.copyOf()
+        }
+
+        fun latestObservationContext(): String {
+            val observation = latestVisionObservation
+            if (observation.isBlank()) return ""
+            val age = SystemClock.elapsedRealtime() - latestVisionObservationAt
+            if (age > 90_000L) return ""
+            return "Последнее локальное визуальное наблюдение Max AI (" +
+                (age / 1000L).coerceAtLeast(0) + " сек. назад):\n" +
+                observation.take(MAX_OBSERVATION_CHARS)
         }
 
         fun latestScreenText(): String {
