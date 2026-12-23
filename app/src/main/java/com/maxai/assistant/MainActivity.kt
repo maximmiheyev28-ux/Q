@@ -231,7 +231,10 @@ class MainActivity : Activity() {
             return
         }
         resultView.text = "Загружаю локальную модель и формирую ответ…"
-        LocalModelRuntime.generate(this, question) { text, _ -> runOnUiThread { if (!isFinishing) resultView.text = text } }
+        val screenText = MaxAccessibilityService.instance?.readVisibleText().orEmpty()
+        LocalModelRuntime.generate(this, question, screenText) { text, _ ->
+            runOnUiThread { if (!isFinishing) resultView.text = text }
+        }
     }
     private fun runLocalCommand() {
         val command = promptInput.text.toString().trim()
