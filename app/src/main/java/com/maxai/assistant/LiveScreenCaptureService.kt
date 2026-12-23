@@ -42,6 +42,8 @@ class LiveScreenCaptureService : Service() {
     private val isProcessingFrame = AtomicBoolean(false)
     private var lastFrameAt = 0L
     private var resourcesReleased = false
+    private val screenChangeDetector = ScreenChangeDetector()
+    private var lastAutomaticAnalysisAt = 0L
 
     private val projectionCallback = object : MediaProjection.Callback() {
         override fun onStop() {
@@ -51,6 +53,9 @@ class LiveScreenCaptureService : Service() {
             latestCaptureAt = 0L
             latestVisionFrameJpeg = null
             latestVisionFrameAt = 0L
+            latestVisionObservation = ""
+            latestVisionObservationAt = 0L
+            screenChangeDetector.reset()
             MaxOverlayService.updateLiveStatus("ЭКРАН LIVE · захват остановлен Android")
             stopSelf()
         }
@@ -163,11 +168,44 @@ class LiveScreenCaptureService : Service() {
                 isProcessingFrame.set(false)
                 return
             }
-            cacheVisionFrame(bitmap, now)
+            val change = screenChangeDetector.observe(bitmap)
 
             if (LocalModelStore.visionProjectorFile(applicationContext) != null) {
+                val frameJpeg = cacheVisionFrame(bitmap, now)
+                val firstObservation = lastAutomaticAnalysisAt == 0L
+                val shouldAnalyze = frameJpeg != null &&
+                    (firstObservation || change?.isSignificant == true) &&
+                    now - lastAutomaticAnalysisAt >= AUTO_ANALYSIS_INTERVAL_MS &&
+                    LocalModelStore.modelFile(applicationContext) != null
+
+                if (shouldAnalyze) {
+                    lastAutomaticAnalysisAt = now
+                    MaxOverlayService.updateLiveStatus(
+                        if (firstObservation) "ЭКРАН LIVE · выполняю первый визуальный обзор"
+                        else "ЭКРАН LIVE · замечено изменение, анализирую"
+                    )
+                    val previousObservation = latestVisionObservation
+                    LocalModelRuntime.analyzeLiveFrame(
+                        applicationContext,
+                        frameJpeg!!,
+                        previousObservation
+                    ) { observation ->
+                        if (!isRunning) return@analyzeLiveFrame
+                        if (observation.isNotBlank() && !observation.startsWith("Автоанализ:")) {
+                            latestVisionObservation = observation.take(MAX_OBSERVATION_CHARS)
+                            latestVisionObservationAt = SystemClock.elapsedRealtime()
+                            MaxOverlayService.updateLiveStatus(
+                                "MAX ЗАМЕТИЛ · " + latestVisionObservation.take(110)
+                            )
+                        } else {
+                            MaxOverlayService.updateLiveStatus(observation.take(150))
+                        }
+                    }
+                } else if (change?.isSignificant == true) {
+                    MaxOverlayService.updateLiveStatus("ЭКРАН LIVE · изменение обнаружено, жду окна анализа")
+                }
+
                 bitmap.recycle()
-                MaxOverlayService.updateLiveStatus("ЭКРАН LIVE · кадр готов для локального визуального анализа")
                 isProcessingFrame.set(false)
                 return
             }
