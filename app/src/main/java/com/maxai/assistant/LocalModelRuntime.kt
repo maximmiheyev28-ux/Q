@@ -42,15 +42,15 @@ object LocalModelRuntime {
                             it is InferenceEngine.State.Initialized || it is InferenceEngine.State.Error
                         }
                     }
-                    val state = activeEngine.state.value
+                    var state = activeEngine.state.value
                     if (state is InferenceEngine.State.Error) {
-                        throw state.exception
+                        activeEngine.cleanUp()
+                        loadedPath = null
+                        state = activeEngine.state.value
                     }
 
                     if (loadedPath != model.absolutePath) {
                         if (state is InferenceEngine.State.ModelReady) {
-                            activeEngine.cleanUp()
-                        } else if (state is InferenceEngine.State.Error) {
                             activeEngine.cleanUp()
                         }
                         activeEngine.loadModel(model.absolutePath)
