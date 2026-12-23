@@ -139,6 +139,7 @@ internal class InferenceEngineImpl private constructor(
 
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to load native library", e)
+                _state.value = InferenceEngine.State.Error(e)
                 throw e
             }
         }
@@ -295,9 +296,15 @@ internal class InferenceEngineImpl private constructor(
                 }
 
                 is InferenceEngine.State.Error -> {
-                    Log.i(TAG, "Resetting error states...")
-                    _state.value = InferenceEngine.State.Initialized
-                    Log.i(TAG, "States reset!")
+                    Log.i(TAG, "Releasing any partially loaded native resources after an error...")
+                    _readyForSystemPrompt = false
+                    _state.value = InferenceEngine.State.UnloadingModel
+                    try {
+                        unload()
+                    } finally {
+                        _state.value = InferenceEngine.State.Initialized
+                    }
+                    Log.i(TAG, "Native resources released.")
                     Unit
                 }
 
