@@ -11,8 +11,6 @@ import android.content.pm.ServiceInfo
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
-import android.os.Handler
-import android.os.Looper
 import android.os.IBinder
 import android.provider.Settings
 import android.text.method.LinkMovementMethod
@@ -23,21 +21,15 @@ import android.view.WindowManager
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
-import android.widget.Switch
 import android.widget.TextView
-import java.util.concurrent.Executors
 
 class MaxOverlayService : Service() {
-    private val worker = Executors.newSingleThreadExecutor()
-    private val mainHandler = Handler(Looper.getMainLooper())
     private lateinit var windowManager: WindowManager
     private var overlayView: View? = null
     private var promptInput: EditText? = null
     private var answerView: TextView? = null
     private var expanded = false
     private var draft = ""
-    // Short-lived conversation context; cleared when the overlay service stops.
-    private val conversation = mutableListOf<ChatTurn>()
 
     override fun onCreate() {
         super.onCreate()
@@ -306,7 +298,6 @@ class MaxOverlayService : Service() {
         }
         overlayView = null
         if (current === this) current = null
-        worker.shutdownNow()
         super.onDestroy()
     }
 
