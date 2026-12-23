@@ -4,12 +4,17 @@ on:
     branches: [main]
   workflow_dispatch:
 
+concurrency:
+  group: max-ai-android-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v5
