@@ -1,6 +1,7 @@
 package com.maxai.assistant
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -53,6 +54,7 @@ class MainActivity : Activity() {
             setPadding(0, dp(4), 0, dp(8))
         }, match())
         page.addView(actionButton("Выбрать GGUF-модель") { chooseModel() }, marginTop())
+        page.addView(actionButton("Скачать Qwen3 4B · около 2,5 ГБ") { confirmModelDownload() }, marginTop())
         page.addView(TextView(this).apply {
             text = "Модель хранится отдельным файлом на устройстве. Max AI проверяет формат и сохраняет доступ к нему. Ответы генерируются локально через llama.cpp; облачный ИИ не используется."
             textSize = 12f
@@ -193,6 +195,26 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun confirmModelDownload() {
+        AlertDialog.Builder(this)
+            .setTitle("Скачать локальную модель?")
+            .setMessage("Qwen3 4B Q4_K_M занимает около 2,5 ГБ. Для загрузки нужно не менее 3 ГБ свободного места. Лучше использовать Wi-Fi. Файл будет сохранён на устройстве.")
+            .setNegativeButton("Отмена", null)
+            .setPositiveButton("Скачать") { _, _ ->
+                resultView.text = "Подготовка загрузки модели…"
+                ioExecutor.execute {
+                    try {
+                        ModelDownloader.downloadRecommended(this) { percent ->
+                            runOnUiThread { if (!isFinishing) resultView.text = "Загрузка Qwen3 4B: $percent%" }
+                        }
+                        runOnUiThread { if (!isFinishing) resultView.text = "Модель загружена. " + LocalModelStore.status(this) }
+                    } catch (e: Exception) {
+                        runOnUiThread { if (!isFinishing) resultView.text = "Ошибка загрузки: " + (e.message ?: "ошибка сети") }
+                    }
+                }
+            }
+            .show()
+    }
     private fun chooseModel() {
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
