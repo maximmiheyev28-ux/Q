@@ -40,7 +40,7 @@ class MainActivity : Activity() {
         }, match())
 
         page.addView(TextView(this).apply {
-            text = "Твой помощник поверх приложений. Нажми на плавающую панель, чтобы спросить текстом или голосом."
+            text = "Твой помощник поверх приложений. При нажатии на плавающий остров Max AI запросит доступ и начнёт непрерывно распознавать экран локально."
             textSize = 14f
             setTextColor(0xFFB4C0D4.toInt())
             setPadding(0, dp(8), 0, dp(18))
@@ -240,7 +240,8 @@ class MainActivity : Activity() {
             return
         }
         resultView.text = "Загружаю локальную модель и формирую ответ…"
-        val screenText = MaxAccessibilityService.instance?.readVisibleText().orEmpty()
+        val screenText = LiveScreenCaptureService.latestScreenText()
+            .ifBlank { MaxAccessibilityService.instance?.readVisibleText().orEmpty() }
         LocalModelRuntime.generate(this, question, screenText) { text, _ ->
             runOnUiThread { if (!isFinishing) resultView.text = text }
         }
@@ -270,7 +271,19 @@ class MainActivity : Activity() {
             resultView.text = "Сначала включи службу Max AI в настройках специальных возможностей."
             return
         }
-        resultView.text = "Снимок экрана обрабатывается локально…"
+        val liveContext = LiveScreenCaptureService.latestScreenText()
+        if (liveContext.isNotBlank()) {
+            resultView.text = "Анализирую последний кадр живого потока…"
+            LocalModelRuntime.generate(
+                this,
+                "Подробно проанализируй текущий экран. Опиши содержимое, важные элементы, текст и доступные действия. Не выполняй действия.",
+                liveContext
+            ) { answer, _ ->
+                runOnUiThread { if (!isFinishing) resultView.text = answer }
+            }
+            return
+        }
+        resultView.text = "Разовое OCR-распознавание доступно, когда живой поток ещё не включён…"
         service.captureScreenText { screenText ->
             LocalModelRuntime.generate(
                 this,
