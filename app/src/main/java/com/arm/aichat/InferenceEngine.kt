@@ -18,7 +18,7 @@ interface InferenceEngine {
      *
      * @throws UnsupportedArchitectureException if model architecture not supported
      */
-    suspend fun loadModel(pathToModel: String)
+    suspend fun loadModel(pathToModel: String, mmprojPath: String? = null)
 
     /**
      * Sends a system prompt to the loaded model
@@ -28,7 +28,10 @@ interface InferenceEngine {
     /**
      * Sends a user prompt to the loaded model and returns a Flow of generated tokens.
      */
-    fun sendUserPrompt(message: String, predictLength: Int = DEFAULT_PREDICT_LENGTH): Flow<String>
+    fun sendUserPrompt(message: String, predictLength: Int = DEFAULT_PREDICT_LENGTH, imageJpeg: ByteArray? = null): Flow<String>
+
+    /** Requests a cooperative stop at the next generated token. */
+    fun cancelGeneration()
 
     /**
      * Runs a benchmark with the specified parameters.
