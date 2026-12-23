@@ -1,5 +1,6 @@
 package com.maxai.assistant
 
+import android.net.Uri
 import org.jsoup.Jsoup
 import java.net.URLEncoder
 
@@ -21,11 +22,19 @@ object WebSearchClient {
 
         return document.select(".result").mapNotNull { item ->
             val link = item.selectFirst(".result__a") ?: return@mapNotNull null
-            val href = link.attr("href")
+            val href = link.attr("href").trim()
+            val parsed = Uri.parse(href)
+            val target = parsed.getQueryParameter("uddg") ?: href
+            val resolved = when {
+                target.startsWith("https://", ignoreCase = true) ||
+                    target.startsWith("http://", ignoreCase = true) -> target
+                target.startsWith("/") -> "https://duckduckgo.com$target"
+                else -> return@mapNotNull null
+            }
             val title = link.text().trim()
             val snippet = item.selectFirst(".result__snippet")?.text()?.trim().orEmpty()
-            if (title.isBlank() || href.isBlank()) return@mapNotNull null
-            WebSearchResult(title, snippet, href)
+            if (title.isBlank()) return@mapNotNull null
+            WebSearchResult(title, snippet, resolved)
         }.distinctBy { it.url }.take(limit)
     }
 }
