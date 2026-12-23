@@ -1,4 +1,4 @@
-name: Rust Android APK
+name: Build Max AI APK
 on:
   push:
     branches: [main]
@@ -12,38 +12,19 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Prepare PNG assets
-        run: |
-          python3 -m pip install --quiet pillow
-          python3 assets/validate_assets.py
-          file assets/*.png
-          python3 - <<'PY'
-          from PIL import Image
-          import glob, os
-          required = {"city.png": (480,270), "metal_tile.png": (16,16), "samurai.png": (192,64), "enemies.png": (96,48), "projectiles.png": (64,16), "effects.png": (256,48)}
-          for name, size in required.items():
-              path = os.path.join("assets", name)
-              assert os.path.isfile(path), f"Missing asset: {name}"
-              with Image.open(path) as image:
-                  assert image.size == size, f"{name}: expected {size}, got {image.size}"
-                  assert image.mode == "RGBA", f"{name}: expected RGBA"
-          print("All six game texture assets verified.")
-          PY
-      - name: Build native Rust Android APK
-        run: |
-          docker run --rm -v "${{ github.workspace }}:/root/src" -w /root/src notfl3/cargo-apk cargo quad-apk build --release
-      - name: Verify APK package
-        run: |
-          APK="$(find target/android-artifacts/release/apk -name '*.apk' -type f | head -n 1)"
-          test -n "$APK"
-          test -s "$APK"
-          unzip -t "$APK"
-          mkdir -p dist
-          cp "$APK" dist/NEON-BLADE-Rust-Android.apk
-          sha256sum dist/NEON-BLADE-Rust-Android.apk
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v3
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Install Android SDK
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - name: Build debug APK
+        run: gradle --no-daemon assembleDebug
       - uses: actions/upload-artifact@v4
         with:
-          name: NEON-BLADE-Rust-Android-APK
-          path: dist/NEON-BLADE-Rust-Android.apk
+          name: Max-AI-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 30
