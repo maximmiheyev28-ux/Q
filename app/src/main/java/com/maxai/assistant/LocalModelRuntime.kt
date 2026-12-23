@@ -161,7 +161,9 @@ object LocalModelRuntime {
 
         withTimeout(90_000L) {
             activeEngine.state.first {
-                it is InferenceEngine.State.Initialized || it is InferenceEngine.State.Error
+                it is InferenceEngine.State.Initialized ||
+                    it is InferenceEngine.State.ModelReady ||
+                    it is InferenceEngine.State.Error
             }
         }
         var state = activeEngine.state.value
