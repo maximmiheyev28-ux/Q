@@ -9,7 +9,7 @@ import java.io.File
  * llama.cpp allocations and managed Java/Kotlin memory.
  */
 object ProcessMemoryGuard {
-    const val HARD_LIMIT_BYTES = 4_500_000_000L // 4.5 GB
+    const val HARD_LIMIT_BYTES = 5_000_000_000L // 5.0 GB
     private const val LOAD_RESERVE_BYTES = 500_000_000L // 0.5 GB
     const val SOFT_LIMIT_BYTES = HARD_LIMIT_BYTES - LOAD_RESERVE_BYTES
 
@@ -24,7 +24,7 @@ object ProcessMemoryGuard {
         val weights = model.length() + (projector?.length() ?: 0L)
         val estimate = current + weights + LOAD_RESERVE_BYTES
         return if (estimate > SOFT_LIMIT_BYTES) {
-            "Загрузка отменена ради ограничения памяти 4,5 ГБ. Сейчас процесс использует " +
+            "Загрузка отменена ради целевого ограничения памяти 5 ГБ. Сейчас процесс использует "
                 format(current) + ", а консервативная оценка с моделью — " + format(estimate) + "."
         } else null
     }
@@ -34,7 +34,7 @@ object ProcessMemoryGuard {
 
     fun usageLabel(context: Context): String {
         val used = currentPssBytes(context)
-        return "Память Max AI: ${format(used)} / 4,5 ГБ"
+        return "Память Max AI: ${format(used)} / 5,0 ГБ"
     }
 
     fun format(bytes: Long): String =
