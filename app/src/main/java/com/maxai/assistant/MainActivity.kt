@@ -123,7 +123,7 @@ class MainActivity : Activity() {
         })
         modelCard.addView(TextView(this).apply {
             text = ProcessMemoryGuard.usageLabel(this@MainActivity) +
-                " · защитный порог около 4,0 ГБ; целевой предел — 4,5 ГБ. Это программная защита, не жёсткий лимит ОС."
+                " · защитный порог около 4,5 ГБ; целевой предел — 5,0 ГБ. Это программная защита, не жёсткий лимит ОС."
             textSize = 11f
             setTextColor(0xFF818B99.toInt())
             setPadding(0, dp(8), 0, 0)
