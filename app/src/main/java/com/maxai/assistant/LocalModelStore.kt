@@ -87,6 +87,15 @@ object LocalModelStore {
         return info
     }
 
+    fun registerModelFile(context: Context, file: File, displayName: String = file.name) {
+        require(file.isFile && file.canRead()) { "Файл модели недоступен." }
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString(KEY_PATH, file.absolutePath)
+            .putString(KEY_NAME, displayName)
+            .putLong(KEY_SIZE, file.length())
+            .apply()
+    }
+
     fun modelFile(context: Context): File? {
         val path = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getString(KEY_PATH, null) ?: return null
