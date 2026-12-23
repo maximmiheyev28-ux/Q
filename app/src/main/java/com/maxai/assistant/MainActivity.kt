@@ -67,7 +67,7 @@ class MainActivity : Activity() {
             setPadding(0, dp(6), 0, dp(10))
         }, match())
         page.addView(TextView(this).apply {
-            text = ProcessMemoryGuard.usageLabel(this@MainActivity) + " · защитная остановка при приближении к лимиту 4,5 ГиБ."
+            text = ProcessMemoryGuard.usageLabel(this@MainActivity) + " · защитная остановка при приближении к лимиту 4,5 ГБ."
             textSize = 12f
             setTextColor(0xFF8F9DB3.toInt())
             setPadding(0, dp(4), 0, dp(8))
