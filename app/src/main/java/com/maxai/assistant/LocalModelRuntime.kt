@@ -179,7 +179,7 @@ object LocalModelRuntime {
                 }
                 result = answer.toString().trim().ifBlank { "На экране пока не обнаружено значимых деталей." }
             } catch (error: Exception) {
-                result = "Автоанализ: \${error.message ?: error.javaClass.simpleName}"
+                result = "Автоанализ: " + (error.message ?: error.javaClass.simpleName)
             } finally {
                 mutex.unlock()
             }
