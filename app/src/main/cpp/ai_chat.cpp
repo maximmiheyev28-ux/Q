@@ -426,8 +426,6 @@ Java_com_arm_aichat_internal_InferenceEngineImpl_processSystemPrompt(
 
 extern "C"
 JNIEXPORT jint JNICALL
-extern "C"
-JNIEXPORT jint JNICALL
 Java_com_arm_aichat_internal_InferenceEngineImpl_processUserPromptWithImage(
         JNIEnv *env,
         jobject /*unused*/,
@@ -528,6 +526,8 @@ Java_com_arm_aichat_internal_InferenceEngineImpl_processUserPromptWithImage(
     return 0;
 }
 
+extern "C"
+JNIEXPORT jint JNICALL
 Java_com_arm_aichat_internal_InferenceEngineImpl_processUserPrompt(
         JNIEnv *env,
         jobject /*unused*/,
