@@ -26,6 +26,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 
 class MaxOverlayService : Service() {
+    private val mainHandler = Handler(Looper.getMainLooper())
     private lateinit var windowManager: WindowManager
     private var overlayView: View? = null
     private var promptInput: EditText? = null
