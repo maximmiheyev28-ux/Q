@@ -30,8 +30,9 @@ import java.util.concurrent.atomic.AtomicBoolean
 /**
  * Continuous on-device screen observation.
  *
- * Frames live only in memory, are downscaled, OCR'd locally and immediately
- * discarded. No screenshot is written to storage or uploaded.
+ * Frames live only in memory. A tiny sampled thumbnail detects visual changes;
+ * the newest compressed frame is optionally passed to the on-device vision model.
+ * No screenshot is written to storage or uploaded.
  */
 class LiveScreenCaptureService : Service() {
     private var projection: MediaProjection? = null
@@ -236,8 +237,8 @@ class LiveScreenCaptureService : Service() {
     }
 
     /**
-     * Keep only the newest compressed frame in memory. It is passed to the local
-     * vision encoder only after the user asks a question; no frame is persisted.
+     * Keep only the newest compressed frame in memory. It can be used by a user
+     * request or a rate-limited change-triggered observation; no frame is persisted.
      */
     private fun cacheVisionFrame(source: Bitmap, capturedAt: Long): ByteArray? {
         if (LocalModelStore.visionProjectorFile(applicationContext) == null) return null
