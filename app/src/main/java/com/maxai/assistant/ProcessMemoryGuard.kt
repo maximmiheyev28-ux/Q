@@ -10,8 +10,8 @@ import java.io.File
  */
 object ProcessMemoryGuard {
     const val HARD_LIMIT_BYTES = 4_500_000_000L // 4.5 GB
-    const val SOFT_LIMIT_BYTES = 4_000_000_000L // 4.0 GB
     private const val LOAD_RESERVE_BYTES = 500_000_000L // 0.5 GB
+    const val SOFT_LIMIT_BYTES = HARD_LIMIT_BYTES - LOAD_RESERVE_BYTES
 
     fun currentPssBytes(context: Context): Long {
         val info = Debug.MemoryInfo()
@@ -38,5 +38,5 @@ object ProcessMemoryGuard {
     }
 
     fun format(bytes: Long): String =
-        String.format(java.util.Locale.US, "%.2f ГиБ", bytes.toDouble() / 1_000_000_000.0)
+        String.format(java.util.Locale.US, "%.2f ГБ", bytes.toDouble() / 1_000_000_000.0)
 }
