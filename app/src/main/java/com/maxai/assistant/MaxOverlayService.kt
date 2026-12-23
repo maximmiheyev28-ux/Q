@@ -339,13 +339,24 @@ class MaxOverlayService : Service() {
             return
         }
         if (liveContext.isNotBlank()) {
-            answerView?.text = "Анализирую последний кадр из живого потока…"
+            answerView?.text = "Анализирую последний кадр живого потока…"
             LocalModelRuntime.generate(this, request, liveContext) { text, _ ->
                 mainHandler.post { answerView?.text = text }
             }
             return
         }
-        answerView?.text = "Жду первый кадр живого потока или выполняю разовое распознавание…"
+        if (LiveScreenCaptureService.isRunning) {
+            val accessibleText = service?.readVisibleText().orEmpty()
+            if (accessibleText.isNotBlank() && !accessibleText.startsWith("Нет доступа")) {
+                LocalModelRuntime.generate(this, request, accessibleText) { text, _ ->
+                    mainHandler.post { answerView?.text = text }
+                }
+            } else {
+                answerView?.text = "Живой поток включён. Ожидаю первый результат локального OCR…"
+            }
+            return
+        }
+        answerView?.text = "Живой режим не включён. Для разового распознавания использую системный захват экрана…"
         service?.captureScreenText { screenText ->
             LocalModelRuntime.generate(this, request, screenText) { text, _ ->
                 mainHandler.post { answerView?.text = text }
@@ -390,8 +401,18 @@ class MaxOverlayService : Service() {
                 }
             }
         }
-        if (liveContext.isNotBlank()) startPlanning(liveContext)
-        else service.captureScreenText(startPlanning)
+        if (liveContext.isNotBlank()) {
+            startPlanning(liveContext)
+        } else if (LiveScreenCaptureService.isRunning) {
+            val accessibleText = service.readVisibleText()
+            if (accessibleText.isNotBlank() && !accessibleText.startsWith("Нет доступа")) {
+                startPlanning(accessibleText)
+            } else {
+                answerView?.text = "Живой поток включён, ожидаю распознанный текст экрана. Повтори запрос через пару секунд."
+            }
+        } else {
+            service.captureScreenText(startPlanning)
+        }
     }
 
     private fun runPendingPlan() {
