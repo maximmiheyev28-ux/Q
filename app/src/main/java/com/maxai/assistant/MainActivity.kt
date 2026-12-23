@@ -301,17 +301,19 @@ class MainActivity : Activity() {
                         if (isFinishing) return@runOnUiThread
                         try {
                             val plan = ActionPlanParser.parse(raw)
-                            AlertDialog.Builder(this)
+                            val dialog = AlertDialog.Builder(this)
                                 .setTitle("План Max AI")
                                 .setMessage(plan.preview())
-                                .setNegativeButton("Отмена", null)
-                                .setPositiveButton("Выполнить") { _, _ ->
+                                .setNegativeButton("Закрыть", null)
+                            if (plan.isExecutable) {
+                                dialog.setPositiveButton("Выполнить") { _, _ ->
                                     resultView.text = "Выполняю подтверждённый план…"
                                     ActionPlanRunner.execute(service, plan) { report, _ ->
                                         runOnUiThread { if (!isFinishing) resultView.text = report }
                                     }
                                 }
-                                .show()
+                            }
+                            dialog.show()
                         } catch (error: Exception) {
                             resultView.text = "Не удалось составить план: ${error.message ?: "ошибка формата"}"
                         }

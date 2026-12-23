@@ -341,7 +341,8 @@ class MaxOverlayService : Service() {
                         try {
                             val plan = ActionPlanParser.parse(text)
                             pendingPlan = plan
-                            planControls?.visibility = View.VISIBLE
+                            runPlanButton?.isEnabled = plan.isExecutable
+                            planControls?.visibility = if (plan.isExecutable) View.VISIBLE else View.GONE
                             plan.preview()
                         } catch (error: Exception) {
                             planControls?.visibility = View.GONE
