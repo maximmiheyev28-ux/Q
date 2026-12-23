@@ -115,6 +115,8 @@ internal class InferenceEngineImpl private constructor(
 
     private var _readyForSystemPrompt = false
     @Volatile
+    private var nativeInitialized = false
+    @Volatile
     private var _cancelGeneration = false
 
     /**
@@ -134,13 +136,16 @@ internal class InferenceEngineImpl private constructor(
                 Log.i(TAG, "Loading native library...")
                 System.loadLibrary("ai-chat")
                 init(nativeLibDir)
+                nativeInitialized = true
                 _state.value = InferenceEngine.State.Initialized
                 Log.i(TAG, "Native library loaded! System info: \n${systemInfo()}")
 
-            } catch (e: Exception) {
-                Log.e(TAG, "Failed to load native library", e)
-                _state.value = InferenceEngine.State.Error(e)
-                throw e
+            } catch (cause: Throwable) {
+                val error = cause as? Exception
+                    ?: RuntimeException("Native inference engine initialization failed.", cause)
+                Log.e(TAG, "Failed to load native library", cause)
+                _state.value = InferenceEngine.State.Error(error)
+                throw error
             }
         }
     }
@@ -300,7 +305,7 @@ internal class InferenceEngineImpl private constructor(
                     _readyForSystemPrompt = false
                     _state.value = InferenceEngine.State.UnloadingModel
                     try {
-                        unload()
+                        if (nativeInitialized) unload()
                     } finally {
                         _state.value = InferenceEngine.State.Initialized
                     }
@@ -320,10 +325,13 @@ internal class InferenceEngineImpl private constructor(
         _cancelGeneration = true
         runBlocking(llamaDispatcher) {
             _readyForSystemPrompt = false
-            when(_state.value) {
-                is InferenceEngine.State.Uninitialized -> {}
-                is InferenceEngine.State.Initialized -> shutdown()
-                else -> { unload(); shutdown() }
+            if (nativeInitialized) {
+                when (_state.value) {
+                    is InferenceEngine.State.Uninitialized -> {}
+                    is InferenceEngine.State.Initialized -> shutdown()
+                    else -> { unload(); shutdown() }
+                }
+                nativeInitialized = false
             }
         }
         llamaScope.cancel()
