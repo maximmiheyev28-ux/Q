@@ -34,7 +34,6 @@ class MaxOverlayService : Service() {
     private var overlayView: View? = null
     private var promptInput: EditText? = null
     private var answerView: TextView? = null
-    private var webSearchSwitch: Switch? = null
     private var expanded = false
     private var draft = ""
     // Short-lived conversation context; cleared when the overlay service stops.
@@ -203,15 +202,12 @@ class MaxOverlayService : Service() {
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
         ).apply { topMargin = dp(8) })
 
-        webSearchSwitch = Switch(this).apply {
-            text = "Искать информацию в интернете"
-            setTextColor(0xFFD8E1EF.toInt())
-            isChecked = true
-        }
-        panel.addView(webSearchSwitch, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply { topMargin = dp(4) })
-
+        panel.addView(TextView(this).apply {
+            text = "Локальный режим · без облачного ИИ"
+            textSize = 11f
+            setTextColor(0xFF8FABC8.toInt())
+            setPadding(0, dp(6), 0, dp(4))
+        })
         val actions = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
@@ -289,27 +285,7 @@ class MaxOverlayService : Service() {
             }
         }
 
-        val key = SecureApiKeyStore.load(this)
-        if (key.isNullOrBlank()) {
-            answerView?.text = "Открой Max AI и сохрани Gemini API key. Ключ хранится зашифрованно."
-            return
-        }
-
-        val useSearch = webSearchSwitch?.isChecked ?: true
-        answerView?.text = if (useSearch) "Ищу в интернете и формирую ответ…" else "Формирую ответ…"
-        val screenText = localService?.readVisibleText().orEmpty()
-
-        worker.execute {
-            val result = try {
-                GeminiClient.ask(key, prompt, screenText, useSearch).displayText
-            } catch (e: Exception) {
-                "Ошибка: " + (e.message ?: "не удалось связаться с ИИ")
-            }
-            mainHandler.post {
-                answerView?.text = result
-                answerView?.autoLinkMask = Linkify.WEB_URLS
-            }
-        }
+        answerView?.text = LocalModelRuntime.generate(this, prompt)
     }
 
     fun acceptRecognizedSpeech(text: String) {
