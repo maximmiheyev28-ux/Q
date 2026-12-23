@@ -170,7 +170,7 @@ class MaxAccessibilityService : AccessibilityService() {
 
         MaxOverlayService.hideTemporarily()
         mainHandler.postDelayed({
-            val callback = object : AccessibilityService.TakeScreenshotCallback() {
+            val callback = object : AccessibilityService.TakeScreenshotCallback {
                 override fun onSuccess(screenshot: AccessibilityService.ScreenshotResult) {
                     val bitmap = try {
                         val hardwareBuffer: HardwareBuffer = screenshot.hardwareBuffer
