@@ -48,16 +48,29 @@ class MaxAccessibilityService : AccessibilityService() {
 
     fun readVisibleText(): String {
         val root = rootInActiveWindow ?: return "Нет доступа к содержимому текущего окна."
-        val values = mutableListOf<String>()
-        collectText(root, values)
-        return values.distinct().filter { it.isNotBlank() }.take(100).joinToString(" | ")
-            .ifBlank { "Доступный текст не найден." }.take(6000)
-    }
+        val values = linkedSetOf<String>()
+        val pending = java.util.ArrayDeque<AccessibilityNodeInfo>()
+        pending.add(root)
+        var visited = 0
 
-    private fun collectText(node: AccessibilityNodeInfo, out: MutableList<String>) {
-        node.text?.toString()?.takeIf { it.isNotBlank() }?.let(out::add)
-        node.contentDescription?.toString()?.takeIf { it.isNotBlank() }?.let(out::add)
-        for (i in 0 until node.childCount) node.getChild(i)?.let { collectText(it, out) }
+        while (pending.isNotEmpty() && visited < 400 && values.size < 120) {
+            val node = pending.removeLast()
+            visited++
+
+            // Never forward password fields to the cloud assistant.
+            if (!node.isPassword && !node.isEditable) {
+                node.text?.toString()?.takeIf { it.isNotBlank() }?.let(values::add)
+                node.contentDescription?.toString()?.takeIf { it.isNotBlank() }?.let(values::add)
+            }
+
+            for (index in 0 until node.childCount) {
+                node.getChild(index)?.let(pending::addLast)
+            }
+        }
+
+        return values.joinToString(" | ")
+            .ifBlank { "Доступный текст не найден." }
+            .take(5000)
     }
 
     private fun scroll(forward: Boolean): String {
