@@ -4,6 +4,9 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
 import android.net.Uri
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import java.io.ByteArrayOutputStream
 import android.os.Bundle
 import android.provider.Settings
 import android.speech.RecognizerIntent
@@ -19,6 +22,7 @@ class MainActivity : Activity() {
     private val ioExecutor = Executors.newSingleThreadExecutor()
     private lateinit var promptInput: EditText
     private lateinit var resultView: TextView
+    private var pendingImageJpeg: ByteArray? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -54,13 +58,19 @@ class MainActivity : Activity() {
             setPadding(0, dp(4), 0, dp(8))
         }, match())
         page.addView(actionButton("Выбрать GGUF-модель") { chooseModel() }, marginTop())
-        page.addView(actionButton("Скачать Qwen3 4B · около 2,5 ГБ") { confirmModelDownload() }, marginTop())
+        page.addView(actionButton("Скачать Qwen3-VL 4B · текст + зрение") { confirmModelDownload() }, marginTop())
         page.addView(actionButton("Установить OCR · русский + английский") { installOcrLanguages() }, marginTop())
         page.addView(TextView(this).apply {
             text = ScreenOcr.status(this@MainActivity)
             textSize = 12f
             setTextColor(0xFF8F9DB3.toInt())
             setPadding(0, dp(6), 0, dp(10))
+        }, match())
+        page.addView(TextView(this).apply {
+            text = ProcessMemoryGuard.usageLabel(this@MainActivity) + " · защитная остановка при приближении к лимиту 4,5 ГиБ."
+            textSize = 12f
+            setTextColor(0xFF8F9DB3.toInt())
+            setPadding(0, dp(4), 0, dp(8))
         }, match())
         page.addView(TextView(this).apply {
             text = "Модель хранится отдельным файлом на устройстве. Max AI проверяет формат и сохраняет доступ к нему. Ответы генерируются локально через llama.cpp; облачный ИИ не используется."
@@ -92,6 +102,7 @@ class MainActivity : Activity() {
             maxLines = 5
         }
         page.addView(promptInput, match())
+        page.addView(actionButton("Выбрать фото для анализа") { chooseImage() }, marginTop())
         page.addView(actionButton("Голосовой ввод") { startVoiceInput() }, marginTop())
         page.addView(actionButton("Спросить Max AI") { askAi() }, marginTop())
         page.addView(actionButton("Спланировать и выполнить задачу") { createActionPlan() }, marginTop())
@@ -181,12 +192,64 @@ class MainActivity : Activity() {
                     resultView.text = "Не удалось открыть GGUF-файл: " + (e.message ?: "ошибка")
                 }
             }
+        } else if (requestCode == REQUEST_IMAGE && resultCode == RESULT_OK) {
+            val uri = data?.data
+            if (uri != null) {
+                resultView.text = "Подготавливаю фотографию для локального анализа…"
+                ioExecutor.execute {
+                    try {
+                        val encoded = encodeImageForVision(uri)
+                        runOnUiThread {
+                            if (!isFinishing) {
+                                pendingImageJpeg = encoded
+                                resultView.text = "Фото готово к анализу локальной моделью (${encoded.size / 1024} КБ). Напиши вопрос и нажми «Спросить Max AI»."
+                            }
+                        }
+                    } catch (error: Exception) {
+                        runOnUiThread { if (!isFinishing) resultView.text = "Не удалось подготовить фото: ${error.message ?: "ошибка"}" }
+                    }
+                }
+            }
         } else if (requestCode == REQUEST_VOICE && resultCode == RESULT_OK) {
             val words = data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
             if (!words.isNullOrBlank()) {
                 promptInput.setText(words)
                 askAi()
             }
+        }
+    }
+
+    private fun chooseImage() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "image/*"
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+        }
+        startActivityForResult(intent, REQUEST_IMAGE)
+    }
+
+    private fun encodeImageForVision(uri: Uri): ByteArray {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) throw IllegalArgumentException("Не удалось прочитать изображение.")
+
+        var sample = 1
+        while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 1024) sample *= 2
+        val options = BitmapFactory.Options().apply { inSampleSize = sample; inPreferredConfig = Bitmap.Config.RGB_565 }
+        val bitmap = contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
+            ?: throw IllegalArgumentException("Не удалось открыть выбранное фото.")
+        return try {
+            val output = ByteArrayOutputStream()
+            if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 72, output)) {
+                throw IllegalStateException("Не удалось сжать изображение.")
+            }
+            output.toByteArray().also {
+                if (it.isEmpty() || it.size > 2 * 1024 * 1024) {
+                    throw IllegalArgumentException("Фото слишком большое даже после сжатия.")
+                }
+            }
+        } finally {
+            bitmap.recycle()
         }
     }
 
@@ -207,14 +270,14 @@ class MainActivity : Activity() {
     private fun confirmModelDownload() {
         AlertDialog.Builder(this)
             .setTitle("Скачать локальную модель?")
-            .setMessage("Qwen3 4B Q4_K_M занимает около 2,5 ГБ. Для загрузки нужно не менее 3 ГБ свободного места. Лучше использовать Wi-Fi. Файл будет сохранён на устройстве.")
+            .setMessage("Qwen3-VL 4B Q4_K_M и визуальный модуль занимают около 3 ГБ. Для загрузки нужно не менее 3,6 ГБ свободного места. Модель и визуальный модуль будут сохранены на устройстве и работать локально. Лучше использовать Wi-Fi.")
             .setNegativeButton("Отмена", null)
             .setPositiveButton("Скачать") { _, _ ->
                 resultView.text = "Подготовка загрузки модели…"
                 ioExecutor.execute {
                     try {
                         ModelDownloader.downloadRecommended(this) { percent ->
-                            runOnUiThread { if (!isFinishing) resultView.text = "Загрузка Qwen3 4B: $percent%" }
+                            runOnUiThread { if (!isFinishing) resultView.text = "Загрузка Qwen3-VL: $percent%" }
                         }
                         runOnUiThread { if (!isFinishing) resultView.text = "Модель загружена. " + LocalModelStore.status(this) }
                     } catch (e: Exception) {
@@ -242,7 +305,9 @@ class MainActivity : Activity() {
         resultView.text = "Загружаю локальную модель и формирую ответ…"
         val screenText = LiveScreenCaptureService.latestScreenText()
             .ifBlank { MaxAccessibilityService.instance?.readVisibleText().orEmpty() }
-        LocalModelRuntime.generate(this, question, screenText) { text, _ ->
+        val image = pendingImageJpeg ?: LiveScreenCaptureService.latestVisionFrame()
+        pendingImageJpeg = null
+        LocalModelRuntime.generate(this, question, screenText, imageJpeg = image) { text, _ ->
             runOnUiThread { if (!isFinishing) resultView.text = text }
         }
     }
@@ -267,7 +332,18 @@ class MainActivity : Activity() {
 
     private fun analyzeScreen() {
         val liveContext = LiveScreenCaptureService.latestScreenText()
+        val liveFrame = LiveScreenCaptureService.latestVisionFrame()
         val service = MaxAccessibilityService.instance
+        if (liveFrame != null && LocalModelStore.visionProjectorFile(this) != null) {
+            resultView.text = "Анализирую последний кадр локальной мультимодальной моделью…"
+            LocalModelRuntime.generate(
+                this,
+                "Подробно проанализируй текущий экран. Опиши содержимое, важные элементы, текст и доступные действия. Не выполняй действия.",
+                liveContext,
+                imageJpeg = liveFrame
+            ) { answer, _ -> runOnUiThread { if (!isFinishing) resultView.text = answer } }
+            return
+        }
         if (liveContext.isBlank() && service == null) {
             resultView.text = "Для разового анализа включи службу специальных возможностей, либо открой Dynamic Island и разреши непрерывный просмотр экрана."
             return
@@ -358,5 +434,6 @@ class MainActivity : Activity() {
         private const val REQUEST_OVERLAY = 710
         private const val REQUEST_VOICE = 711
         private const val REQUEST_MODEL = 712
+        private const val REQUEST_IMAGE = 713
     }
 }
