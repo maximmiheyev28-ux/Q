@@ -15,6 +15,7 @@ object LocalModelStore {
     private const val KEY_PATH = "model_path"
     private const val KEY_NAME = "model_name"
     private const val KEY_SIZE = "model_size"
+    private const val KEY_MMPROJ_PATH = "mmproj_path"
 
     /** Copies a user-selected GGUF into private app storage so native code can mmap it. */
     fun saveModel(context: Context, uri: Uri): LocalModelInfo {
@@ -83,6 +84,7 @@ object LocalModelStore {
             .putString(KEY_PATH, target.absolutePath)
             .putString(KEY_NAME, info.name)
             .putLong(KEY_SIZE, info.sizeBytes)
+            .remove(KEY_MMPROJ_PATH)
             .apply()
         return info
     }
@@ -93,7 +95,25 @@ object LocalModelStore {
             .putString(KEY_PATH, file.absolutePath)
             .putString(KEY_NAME, displayName)
             .putLong(KEY_SIZE, file.length())
+            .remove(KEY_MMPROJ_PATH)
             .apply()
+    }
+
+    fun registerModelFiles(context: Context, model: File, projector: File, displayName: String = model.name) {
+        require(model.isFile && model.canRead()) { "Файл языковой модели недоступен." }
+        require(projector.isFile && projector.canRead()) { "Файл визуального модуля недоступен." }
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString(KEY_PATH, model.absolutePath)
+            .putString(KEY_NAME, displayName)
+            .putLong(KEY_SIZE, model.length())
+            .putString(KEY_MMPROJ_PATH, projector.absolutePath)
+            .apply()
+    }
+
+    fun visionProjectorFile(context: Context): File? {
+        val path = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_MMPROJ_PATH, null) ?: return null
+        return File(path).takeIf { it.isFile && it.canRead() }
     }
 
     fun modelFile(context: Context): File? {
@@ -108,7 +128,11 @@ object LocalModelStore {
         val size = prefs.getLong(KEY_SIZE, -1L)
         val sizeText = if (size > 0) " · %.2f ГБ".format(size / 1_073_741_824.0) else ""
         val ready = modelFile(context) != null
-        return if (ready) "Модель сохранена: $name$sizeText. Готова к локальной загрузке."
+        return if (ready) {
+            val vision = visionProjectorFile(context)
+            if (vision != null) "Мультимодальная модель сохранена: $name$sizeText · фото и экран понимаются локально."
+            else "Модель сохранена: $name$sizeText. Готова к локальной загрузке."
+        }
         else "Файл модели недоступен. Выбери GGUF ещё раз."
     }
 }
