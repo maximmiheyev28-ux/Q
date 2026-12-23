@@ -274,14 +274,18 @@ class MaxOverlayService : Service() {
         val localService = MaxAccessibilityService.instance
         if (localService != null) {
             val localResult = localService.executeCommand(prompt)
-            if (!localResult.startsWith("Не распознал команду")) {
+            val wantsScreenAnalysis = prompt.contains("что на экране", ignoreCase = true) ||
+                prompt.contains("проанализируй экран", ignoreCase = true) ||
+                prompt.contains("прочитай экран", ignoreCase = true)
+            if (!wantsScreenAnalysis && !localResult.startsWith("Не распознал команду")) {
                 answerView?.text = localResult
                 return
             }
         }
 
         answerView?.text = "Загружаю локальную модель и формирую ответ…"
-        LocalModelRuntime.generate(this, prompt) { text, _ ->
+        val screenText = localService?.readVisibleText().orEmpty()
+        LocalModelRuntime.generate(this, prompt, screenText) { text, _ ->
             mainHandler.post { answerView?.text = text }
         }
     }
