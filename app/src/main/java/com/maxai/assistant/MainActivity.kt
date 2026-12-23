@@ -10,6 +10,9 @@ import java.io.ByteArrayOutputStream
 import android.os.Bundle
 import android.provider.Settings
 import android.speech.RecognizerIntent
+import android.view.View
+import android.view.Gravity
+import android.graphics.drawable.GradientDrawable
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.EditText
@@ -30,127 +33,245 @@ class MainActivity : Activity() {
     }
 
     private fun buildScreen() {
+        window.statusBarColor = 0xFFF4F6FA.toInt()
+        window.navigationBarColor = 0xFFF4F6FA.toInt()
+        window.decorView.systemUiVisibility =
+            View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+
         val page = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(22), dp(26), dp(22), dp(26))
-            setBackgroundColor(0xFF090D16.toInt())
+            setPadding(dp(20), dp(20), dp(20), dp(30))
+            setBackgroundColor(0xFFF4F6FA.toInt())
         }
 
-        page.addView(TextView(this).apply {
-            text = "MAX AI"
-            textSize = 31f
-            setTextColor(0xFFF4F7FF.toInt())
-            letterSpacing = 0.08f
-        }, match())
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        header.addView(TextView(this).apply {
+            text = "M"
+            textSize = 23f
+            gravity = Gravity.CENTER
+            setTextColor(0xFFFFFFFF.toInt())
+            background = roundedPanel(0xFF087CFA.toInt(), 18)
+            elevation = dp(3).toFloat()
+        }, LinearLayout.LayoutParams(dp(48), dp(48)))
+        val headerText = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), 0, 0, 0)
+        }
+        headerText.addView(TextView(this).apply {
+            text = "Max AI"
+            textSize = 25f
+            setTextColor(0xFF161A22.toInt())
+            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+        })
+        headerText.addView(TextView(this).apply {
+            text = "Локальный интеллектуальный помощник"
+            textSize = 12f
+            setTextColor(0xFF778191.toInt())
+        })
+        header.addView(headerText, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        header.addView(TextView(this).apply {
+            text = "ON-DEVICE"
+            textSize = 10f
+            letterSpacing = 0.06f
+            setTextColor(0xFF137B50.toInt())
+            setPadding(dp(10), dp(7), dp(10), dp(7))
+            background = roundedPanel(0xFFE2F5EA.toInt(), 30)
+        })
+        page.addView(header, match())
 
-        page.addView(TextView(this).apply {
-            text = "Твой помощник поверх приложений. При нажатии на плавающий остров Max AI запросит доступ и начнёт непрерывно распознавать экран локально."
-            textSize = 14f
-            setTextColor(0xFFB4C0D4.toInt())
-            setPadding(0, dp(8), 0, dp(18))
-        }, match())
+        val hero = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(19), dp(18), dp(19), dp(18))
+            background = roundedPanel(0xFFFFFFFF.toInt(), 24)
+            elevation = dp(2).toFloat()
+        }
+        hero.addView(TextView(this).apply {
+            text = "Твой помощник. Прямо на устройстве."
+            textSize = 21f
+            setTextColor(0xFF171B23.toInt())
+            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+        })
+        hero.addView(TextView(this).apply {
+            text = "Max AI использует локальную модель Qwen3-VL для текста и изображений. Интернет нужен только для поиска и загрузки файлов — облачный языковой ИИ не используется."
+            textSize = 13f
+            setTextColor(0xFF6D7786.toInt())
+            setPadding(0, dp(8), 0, dp(12))
+        })
+        hero.addView(TextView(this).apply {
+            text = "QWEN3-VL  ·  4B  ·  GGUF"
+            textSize = 11f
+            letterSpacing = 0.04f
+            setTextColor(0xFF1768C5.toInt())
+            setPadding(dp(10), dp(7), dp(10), dp(7))
+            background = roundedPanel(0xFFEAF3FF.toInt(), 30)
+        })
+        page.addView(hero, marginTop(18))
 
-        page.addView(sectionTitle("Локальная модель"), match())
-        page.addView(TextView(this).apply {
+        page.addView(sectionTitle("СОСТОЯНИЕ МОДЕЛИ"), marginTop(22))
+        val modelCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+            background = roundedPanel(0xFFFFFFFF.toInt(), 20)
+        }
+        modelCard.addView(TextView(this).apply {
             text = LocalModelStore.status(this@MainActivity)
             textSize = 13f
-            setTextColor(0xFFB4C0D4.toInt())
-            setPadding(0, dp(4), 0, dp(8))
-        }, match())
-        page.addView(actionButton("Выбрать GGUF-модель") { chooseModel() }, marginTop())
-        page.addView(actionButton("Скачать Qwen3-VL 4B · текст + зрение") { confirmModelDownload() }, marginTop())
-        page.addView(actionButton("Установить OCR · русский + английский") { installOcrLanguages() }, marginTop())
-        page.addView(TextView(this).apply {
+            setTextColor(0xFF303846.toInt())
+        })
+        modelCard.addView(TextView(this).apply {
+            text = ProcessMemoryGuard.usageLabel(this@MainActivity) +
+                " · защитный порог около 4,0 ГБ; целевой предел — 4,5 ГБ. Это программная защита, не жёсткий лимит ОС."
+            textSize = 11f
+            setTextColor(0xFF818B99.toInt())
+            setPadding(0, dp(8), 0, 0)
+        })
+        modelCard.addView(actionButton("Выбрать GGUF-модель") { chooseModel() }, marginTop(12))
+        modelCard.addView(actionButton("Скачать Qwen3-VL 4B · текст + зрение") { confirmModelDownload() }, marginTop(8))
+        modelCard.addView(actionButton("Установить OCR · русский + английский") { installOcrLanguages() }, marginTop(8))
+        modelCard.addView(TextView(this).apply {
             text = ScreenOcr.status(this@MainActivity)
+            textSize = 11f
+            setTextColor(0xFF858F9D.toInt())
+            setPadding(0, dp(10), 0, 0)
+        })
+        page.addView(modelCard, match())
+
+        page.addView(sectionTitle("НЕПРЕРЫВНОЕ НАБЛЮДЕНИЕ"), marginTop(22))
+        val liveCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+            background = roundedPanel(0xFFFFFFFF.toInt(), 20)
+        }
+        liveCard.addView(TextView(this).apply {
+            text = if (LiveScreenCaptureService.isRunning) "●  ЭКРАН LIVE · активно" else "○  ЭКРАН LIVE · выключено"
+            textSize = 14f
+            setTextColor(if (LiveScreenCaptureService.isRunning) 0xFF168653.toInt() else 0xFF5F6A79.toInt())
+        })
+        liveCard.addView(TextView(this).apply {
+            text = "Сравнение кадров — примерно раз в 0,8 секунды. Qwen3-VL анализирует первый кадр и заметные изменения, с паузой не менее 12 секунд между автозапусками. Кадры остаются в памяти устройства."
             textSize = 12f
-            setTextColor(0xFF8F9DB3.toInt())
-            setPadding(0, dp(6), 0, dp(10))
-        }, match())
-        page.addView(TextView(this).apply {
-            text = ProcessMemoryGuard.usageLabel(this@MainActivity) + " · защитная остановка при приближении к лимиту 4,5 ГБ."
-            textSize = 12f
-            setTextColor(0xFF8F9DB3.toInt())
-            setPadding(0, dp(4), 0, dp(8))
-        }, match())
-        page.addView(TextView(this).apply {
-            text = "Модель хранится отдельным файлом на устройстве. Max AI проверяет формат и сохраняет доступ к нему. Ответы генерируются локально через llama.cpp; облачный ИИ не используется."
-            textSize = 12f
-            setTextColor(0xFF8F9DB3.toInt())
-            setPadding(0, dp(8), 0, dp(18))
-        }, match())
-        page.addView(sectionTitle("Плавающая панель"), match())
-        page.addView(actionButton("Запустить Max AI поверх приложений") { enableOverlayAndStart() }, marginTop())
-        page.addView(actionButton("Остановить плавающую панель") {
+            setTextColor(0xFF737E8D.toInt())
+            setPadding(0, dp(7), 0, dp(12))
+        })
+        liveCard.addView(primaryButton("Запустить Max AI поверх приложений") { enableOverlayAndStart() }, match())
+        liveCard.addView(actionButton("Остановить плавающую панель") {
             stopService(Intent(this, MaxOverlayService::class.java))
             resultView.text = "Плавающая панель остановлена."
-        }, marginTop())
-        page.addView(actionButton("Включить анализ текста экрана") {
+        }, marginTop(8))
+        liveCard.addView(actionButton("Настроить чтение текста экрана") {
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-        }, marginTop())
+        }, marginTop(8))
+        page.addView(liveCard, match())
 
-        page.addView(sectionTitle("Команда в приложении"), LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-        ).apply { topMargin = dp(18) })
-
+        page.addView(sectionTitle("КОМАНДА ДЛЯ MAX AI"), marginTop(22))
+        val commandCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+            background = roundedPanel(0xFFFFFFFF.toInt(), 20)
+        }
         promptInput = EditText(this).apply {
-            hint = "Напиши вопрос или команду"
-            setTextColor(0xFFF4F7FF.toInt())
-            setHintTextColor(0xFF8090A8.toInt())
-            setBackgroundColor(0xFF172235.toInt())
-            setPadding(dp(12), dp(10), dp(12), dp(10))
+            hint = "Напиши вопрос или опиши задачу…"
+            textSize = 15f
+            setTextColor(0xFF202632.toInt())
+            setHintTextColor(0xFF9AA3AF.toInt())
+            setPadding(dp(14), dp(12), dp(14), dp(12))
             minLines = 2
             maxLines = 5
+            background = roundedPanel(0xFFF4F6F9.toInt(), 15).also {
+                it.setStroke(dp(1), 0xFFE5E9EF.toInt())
+            }
         }
-        page.addView(promptInput, match())
-        page.addView(actionButton("Выбрать фото для анализа") { chooseImage() }, marginTop())
-        page.addView(actionButton("Голосовой ввод") { startVoiceInput() }, marginTop())
-        page.addView(actionButton("Спросить Max AI") { askAi() }, marginTop())
-        page.addView(actionButton("Спланировать и выполнить задачу") { createActionPlan() }, marginTop())
-        page.addView(actionButton("Проанализировать экран (OCR)") { analyzeScreen() }, marginTop())
-        page.addView(actionButton("Выполнить простую команду экрана") { runLocalCommand() }, marginTop())
+        commandCard.addView(promptInput, match())
+        val mediaRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+        mediaRow.addView(actionButton("Фото") { chooseImage() },
+            LinearLayout.LayoutParams(0, dp(46), 1f).apply { rightMargin = dp(5) })
+        mediaRow.addView(actionButton("Голос") { startVoiceInput() },
+            LinearLayout.LayoutParams(0, dp(46), 1f).apply { leftMargin = dp(5) })
+        commandCard.addView(mediaRow, marginTop(10))
+        commandCard.addView(primaryButton("Спросить Max AI") { askAi() }, marginTop(8))
+        commandCard.addView(actionButton("Спланировать задачу") { createActionPlan() }, marginTop(8))
+        commandCard.addView(actionButton("Проанализировать экран") { analyzeScreen() }, marginTop(8))
+        commandCard.addView(actionButton("Выполнить простую команду экрана") { runLocalCommand() }, marginTop(8))
+        page.addView(commandCard, match())
 
+        page.addView(sectionTitle("ОТВЕТ MAX AI"), marginTop(22))
         resultView = TextView(this).apply {
             text = "Готов к работе."
             textSize = 14f
-            setTextColor(0xFFE2E9F5.toInt())
-            setPadding(0, dp(18), 0, dp(12))
+            setTextColor(0xFF303846.toInt())
+            setPadding(dp(16), dp(15), dp(16), dp(15))
             autoLinkMask = android.text.util.Linkify.WEB_URLS
             movementMethod = android.text.method.LinkMovementMethod.getInstance()
+            background = roundedPanel(0xFFFFFFFF.toInt(), 20)
         }
         page.addView(resultView, match())
 
         page.addView(TextView(this).apply {
-            text = "Для плавающей панели Android попросит разрешение «Поверх других приложений». Для чтения доступного текста интерфейса отдельно включи службу специальных возможностей. Панель не слушает микрофон постоянно: голосовой ввод запускается только после нажатия кнопки."
-            textSize = 12f
-            setTextColor(0xFF8492A9.toInt())
-            setPadding(0, dp(12), 0, dp(8))
+            text = "Разрешение Android на захват экрана запрашивается отдельно и может быть отозвано в любой момент. Голосовой ввод запускается только после нажатия кнопки. Автоматическое управление приложениями требует отдельного разрешения специальных возможностей."
+            textSize = 11f
+            setTextColor(0xFF929BA7.toInt())
+            setPadding(dp(2), dp(16), dp(2), 0)
         }, match())
 
-        setContentView(ScrollView(this).apply { addView(page) })
+        setContentView(ScrollView(this).apply {
+            isFillViewport = true
+            clipToPadding = false
+            setBackgroundColor(0xFFF4F6FA.toInt())
+            addView(page)
+        })
     }
 
-    private fun sectionTitle(value: String) = TextView(this).apply {
-        text = value
-        textSize = 18f
-        setTextColor(0xFF7DD3FC.toInt())
-        setPadding(0, dp(8), 0, dp(8))
-    }
+    private fun sectionTitle(value: String, params: LinearLayout.LayoutParams = match()) =
+        TextView(this).apply {
+            text = value
+            textSize = 11f
+            letterSpacing = 0.10f
+            setTextColor(0xFF818B99.toInt())
+            setPadding(dp(2), dp(3), dp(2), dp(10))
+            layoutParams = params
+        }
 
     private fun actionButton(label: String, action: () -> Unit) = Button(this).apply {
         text = label
         setOnClickListener { action() }
         isAllCaps = false
-        setTextColor(0xFFF4F7FF.toInt())
-        setBackgroundColor(0xFF243B5A.toInt())
+        textSize = 13f
+        minHeight = dp(46)
+        setPadding(dp(12), dp(7), dp(12), dp(7))
+        setTextColor(0xFF2467B5.toInt())
+        background = roundedPanel(0xFFEAF2FC.toInt(), 14)
+        stateListAnimator = null
+    }
+
+    private fun primaryButton(label: String, action: () -> Unit) = Button(this).apply {
+        text = label
+        setOnClickListener { action() }
+        isAllCaps = false
+        textSize = 14f
+        minHeight = dp(50)
+        setPadding(dp(14), dp(9), dp(14), dp(9))
+        setTextColor(0xFFFFFFFF.toInt())
+        background = roundedPanel(0xFF087CFA.toInt(), 15)
+        elevation = dp(2).toFloat()
+    }
+
+    private fun roundedPanel(color: Int, radiusDp: Int) = GradientDrawable().apply {
+        setColor(color)
+        cornerRadius = dp(radiusDp).toFloat()
     }
 
     private fun match() = LinearLayout.LayoutParams(
         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
     )
 
-    private fun marginTop() = LinearLayout.LayoutParams(
+    private fun marginTop(topDp: Int = 8) = LinearLayout.LayoutParams(
         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-    ).apply { topMargin = dp(8) }
+    ).apply { topMargin = dp(topDp) }
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 
