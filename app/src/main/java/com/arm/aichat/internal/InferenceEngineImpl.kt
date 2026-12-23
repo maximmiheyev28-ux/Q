@@ -237,7 +237,7 @@ internal class InferenceEngineImpl private constructor(
             processUserPrompt(message, predictLength).let { result ->
                 if (result != 0) {
                     Log.e(TAG, "Failed to process user prompt: $result")
-                    return@flow
+                    throw IllegalStateException("Failed to process user prompt: $result")
                 }
             }
 

@@ -32,6 +32,19 @@ object LocalModelRuntime {
         onUpdate: (text: String, complete: Boolean) -> Unit
     ) {
         scope.launch {
+            val requestText = prompt.substringAfter("Запрос пользователя:", prompt)
+                .substringBefore("\n\n")
+                .trim()
+            val lowerRequest = requestText.lowercase(java.util.Locale.ROOT)
+            val asksForSearch = listOf(
+                "найди", "поищи", "поиск", "в интернете", "актуальн", "сегодня",
+                "сейчас", "новости", "цена", "курс", "погода", "последн", "свеж",
+                "текущ", "обновлен", "релиз", "вышел"
+            ).any(lowerRequest::contains)
+            if (asksForSearch && RestrictedIntentPolicy.isRestricted(requestText)) {
+                onUpdate(RestrictedIntentPolicy.denialMessage(), true)
+                return@launch
+            }
             val result = try {
                 mutex.withLock {
                     val activeEngine = loadEngine(context)
@@ -66,7 +79,10 @@ object LocalModelRuntime {
         onUpdate: (text: String, complete: Boolean) -> Unit
     ) {
         if (RestrictedIntentPolicy.isRestricted(task)) {
-            onUpdate(RestrictedIntentPolicy.denialMessage(), true)
+            onUpdate(
+                """{"summary":"Эту задачу нельзя автоматизировать в Max AI","steps":[]}""",
+                true
+            )
             return
         }
         val planningPrompt = """
