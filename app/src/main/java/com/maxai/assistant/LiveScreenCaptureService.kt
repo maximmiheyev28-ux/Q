@@ -45,6 +45,7 @@ class LiveScreenCaptureService : Service() {
     private var resourcesReleased = false
     private val screenChangeDetector = ScreenChangeDetector()
     private var lastAutomaticAnalysisAt = 0L
+    private var lastVisionCacheAt = 0L
 
     private val projectionCallback = object : MediaProjection.Callback() {
         override fun onStop() {
@@ -54,6 +55,7 @@ class LiveScreenCaptureService : Service() {
             latestCaptureAt = 0L
             latestVisionFrameJpeg = null
             latestVisionFrameAt = 0L
+            lastVisionCacheAt = 0L
             latestVisionObservation = ""
             latestVisionObservationAt = 0L
             screenChangeDetector.reset()
@@ -172,11 +174,19 @@ class LiveScreenCaptureService : Service() {
             val change = screenChangeDetector.observe(bitmap)
 
             if (LocalModelStore.visionProjectorFile(applicationContext) != null) {
-                val frameJpeg = cacheVisionFrame(bitmap, now)
                 val firstObservation = lastAutomaticAnalysisAt == 0L
+                val analysisWindowOpen =
+                    now - lastAutomaticAnalysisAt >= AUTO_ANALYSIS_INTERVAL_MS
+                val analysisCandidate = firstObservation ||
+                    (change?.isSignificant == true && analysisWindowOpen)
+                val cacheDue = now - lastVisionCacheAt >= VISION_CACHE_INTERVAL_MS
+                val frameJpeg = if (cacheDue || (analysisCandidate && analysisWindowOpen)) {
+                    cacheVisionFrame(bitmap, now).also {
+                        if (it != null) lastVisionCacheAt = now
+                    }
+                } else null
                 val shouldAnalyze = frameJpeg != null &&
-                    (firstObservation || change?.isSignificant == true) &&
-                    now - lastAutomaticAnalysisAt >= AUTO_ANALYSIS_INTERVAL_MS &&
+                    analysisCandidate && analysisWindowOpen &&
                     LocalModelStore.modelFile(applicationContext) != null
 
                 if (shouldAnalyze) {
@@ -349,6 +359,7 @@ class LiveScreenCaptureService : Service() {
         latestCaptureAt = 0L
         latestVisionFrameJpeg = null
         latestVisionFrameAt = 0L
+        lastVisionCacheAt = 0L
         latestVisionObservation = ""
         latestVisionObservationAt = 0L
         screenChangeDetector.reset()
@@ -368,6 +379,7 @@ class LiveScreenCaptureService : Service() {
         private const val MAX_CAPTURE_DIMENSION = 1280
         private const val FRAME_INTERVAL_MS = 800L
         private const val AUTO_ANALYSIS_INTERVAL_MS = 12_000L
+        private const val VISION_CACHE_INTERVAL_MS = 2_000L
         private const val MAX_CONTEXT_CHARS = 9_000
         private const val MAX_OBSERVATION_CHARS = 1_000
 
