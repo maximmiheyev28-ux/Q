@@ -1,5 +1,6 @@
 package com.maxai.assistant
 
+import android.app.Activity
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -64,10 +65,10 @@ class LiveScreenCaptureService : Service() {
         }
         if (isRunning) return START_NOT_STICKY
 
-        val resultCode = intent?.getIntExtra(EXTRA_RESULT_CODE, ActivityResult.RESULT_CANCELED)
-            ?: ActivityResult.RESULT_CANCELED
+        val resultCode = intent?.getIntExtra(EXTRA_RESULT_CODE, Activity.RESULT_CANCELED)
+            ?: Activity.RESULT_CANCELED
         val resultData = getResultData(intent)
-        if (resultCode != ActivityResult.RESULT_OK || resultData == null) {
+        if (resultCode != Activity.RESULT_OK || resultData == null) {
             MaxOverlayService.updateLiveStatus("Не получено разрешение Android на захват экрана")
             stopSelf()
             return START_NOT_STICKY
@@ -297,9 +298,5 @@ class LiveScreenCaptureService : Service() {
                 text.take(MAX_CONTEXT_CHARS)
         }
 
-        private object ActivityResult {
-            const val RESULT_CANCELED = 0
-            const val RESULT_OK = -1
-        }
     }
 }
