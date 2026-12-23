@@ -8,7 +8,6 @@ FetchContent_Declare(
     llama_cpp
     GIT_REPOSITORY https://github.com/ggml-org/llama.cpp.git
     GIT_TAG 122db2b140d0c1e6d151844e1f643ecc513ea252
-    GIT_SHALLOW TRUE
 )
 
 set(LLAMA_BUILD_COMMON ON CACHE BOOL "" FORCE)
