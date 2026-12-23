@@ -24,6 +24,7 @@ import android.os.IBinder
 import android.os.SystemClock
 import android.util.DisplayMetrics
 import android.view.WindowManager
+import java.io.ByteArrayOutputStream
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -48,6 +49,8 @@ class LiveScreenCaptureService : Service() {
             isRunning = false
             latestText = ""
             latestCaptureAt = 0L
+            latestVisionFrameJpeg = null
+            latestVisionFrameAt = 0L
             MaxOverlayService.updateLiveStatus("ЭКРАН LIVE · захват остановлен Android")
             stopSelf()
         }
@@ -160,6 +163,7 @@ class LiveScreenCaptureService : Service() {
                 isProcessingFrame.set(false)
                 return
             }
+            cacheVisionFrame(bitmap, now)
 
             if (!ScreenOcr.isReady(applicationContext)) {
                 val accessibleText = MaxAccessibilityService.instance?.readVisibleText().orEmpty()
@@ -183,6 +187,36 @@ class LiveScreenCaptureService : Service() {
             isProcessingFrame.set(false)
         } finally {
             image.close()
+        }
+    }
+
+    /**
+     * Keep only the newest compressed frame in memory. It is passed to the local
+     * vision encoder only after the user asks a question; no frame is persisted.
+     */
+    private fun cacheVisionFrame(source: Bitmap, capturedAt: Long) {
+        if (LocalModelStore.visionProjectorFile(applicationContext) == null) return
+        val longest = maxOf(source.width, source.height)
+        val scale = minOf(1f, 1024f / longest.toFloat())
+        val frame = if (scale < 1f) {
+            Bitmap.createScaledBitmap(
+                source,
+                (source.width * scale).toInt().coerceAtLeast(1),
+                (source.height * scale).toInt().coerceAtLeast(1),
+                true
+            )
+        } else source
+        try {
+            val stream = ByteArrayOutputStream()
+            if (frame.compress(Bitmap.CompressFormat.JPEG, 68, stream)) {
+                val bytes = stream.toByteArray()
+                if (bytes.size <= 2 * 1024 * 1024) {
+                    latestVisionFrameJpeg = bytes
+                    latestVisionFrameAt = capturedAt
+                }
+            }
+        } finally {
+            if (frame !== source && !frame.isRecycled) frame.recycle()
         }
     }
 
@@ -268,6 +302,8 @@ class LiveScreenCaptureService : Service() {
         isRunning = false
         latestText = ""
         latestCaptureAt = 0L
+        latestVisionFrameJpeg = null
+        latestVisionFrameAt = 0L
         MaxOverlayService.updateLiveStatus("ЭКРАН LIVE · выключен")
         super.onDestroy()
     }
@@ -285,10 +321,19 @@ class LiveScreenCaptureService : Service() {
         private const val FRAME_INTERVAL_MS = 1_800L
         private const val MAX_CONTEXT_CHARS = 9_000
 
+        @Volatile private var latestVisionFrameJpeg: ByteArray? = null
+        @Volatile private var latestVisionFrameAt: Long = 0L
+
         @Volatile var isRunning: Boolean = false
             private set
         @Volatile private var latestText: String = ""
         @Volatile private var latestCaptureAt: Long = 0L
+
+        fun latestVisionFrame(): ByteArray? {
+            val age = SystemClock.elapsedRealtime() - latestVisionFrameAt
+            if (age > 6_000L) return null
+            return latestVisionFrameJpeg?.copyOf()
+        }
 
         fun latestScreenText(): String {
             val text = latestText
