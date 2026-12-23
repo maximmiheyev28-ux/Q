@@ -301,14 +301,14 @@ internal class InferenceEngineImpl private constructor(
                 }
 
                 is InferenceEngine.State.Error -> {
-                    Log.i(TAG, "Releasing any partially loaded native resources after an error...")
+                    check(nativeInitialized) {
+                        "Native inference engine failed to initialize; JNI operations are unavailable."
+                    }
+                    Log.i(TAG, "Releasing partially loaded native resources after an error...")
                     _readyForSystemPrompt = false
                     _state.value = InferenceEngine.State.UnloadingModel
-                    try {
-                        if (nativeInitialized) unload()
-                    } finally {
-                        _state.value = InferenceEngine.State.Initialized
-                    }
+                    unload()
+                    _state.value = InferenceEngine.State.Initialized
                     Log.i(TAG, "Native resources released.")
                     Unit
                 }
