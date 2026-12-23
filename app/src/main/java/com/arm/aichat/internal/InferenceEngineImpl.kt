@@ -83,7 +83,7 @@ internal class InferenceEngineImpl private constructor(
     private external fun init(nativeLibDir: String)
 
     @FastNative
-    private external fun load(modelPath: String): Int
+    private external fun load(modelPath: String, mmprojPath: String): Int
 
     @FastNative
     private external fun prepare(): Int
@@ -99,6 +99,9 @@ internal class InferenceEngineImpl private constructor(
 
     @FastNative
     private external fun processUserPrompt(userPrompt: String, predictLength: Int): Int
+
+    @FastNative
+    private external fun processUserPromptWithImage(userPrompt: String, imageData: ByteArray, predictLength: Int): Int
 
     @FastNative
     private external fun generateNextToken(): String?
@@ -153,7 +156,7 @@ internal class InferenceEngineImpl private constructor(
     /**
      * Load the LLM
      */
-    override suspend fun loadModel(pathToModel: String) =
+    override suspend fun loadModel(pathToModel: String, mmprojPath: String?) =
         withContext(llamaDispatcher) {
             check(_state.value is InferenceEngine.State.Initialized) {
                 "Cannot load model in ${_state.value.javaClass.simpleName}!"
@@ -167,10 +170,14 @@ internal class InferenceEngineImpl private constructor(
                     require(it.canRead()) { "Cannot read file" }
                 }
 
+                if (mmprojPath != null) File(mmprojPath).let {
+                    require(it.exists() && it.isFile && it.canRead()) { "Vision projector file is not readable" }
+                }
+
                 Log.i(TAG, "Loading model... \n$pathToModel")
                 _readyForSystemPrompt = false
                 _state.value = InferenceEngine.State.LoadingModel
-                load(pathToModel).let {
+                load(pathToModel, mmprojPath.orEmpty()).let {
                     // TODO-han.yin: find a better way to pass other error codes
                     if (it != 0) throw UnsupportedArchitectureException()
                 }
@@ -223,6 +230,7 @@ internal class InferenceEngineImpl private constructor(
     override fun sendUserPrompt(
         message: String,
         predictLength: Int,
+        imageJpeg: ByteArray?
     ): Flow<String> = flow {
         require(message.isNotEmpty()) { "User prompt discarded due to being empty!" }
         check(_state.value is InferenceEngine.State.ModelReady) {
@@ -230,32 +238,31 @@ internal class InferenceEngineImpl private constructor(
         }
 
         try {
-            Log.i(TAG, "Sending user prompt...")
+            Log.i(TAG, if (imageJpeg == null) "Sending text prompt..." else "Sending local image prompt...")
             _readyForSystemPrompt = false
             _state.value = InferenceEngine.State.ProcessingUserPrompt
 
-            processUserPrompt(message, predictLength).let { result ->
-                if (result != 0) {
-                    Log.e(TAG, "Failed to process user prompt: $result")
-                    throw IllegalStateException("Failed to process user prompt: $result")
-                }
+            val result = if (imageJpeg == null) {
+                processUserPrompt(message, predictLength)
+            } else {
+                processUserPromptWithImage(message, imageJpeg, predictLength)
+            }
+            if (result != 0) {
+                Log.e(TAG, "Failed to process user prompt: $result")
+                throw IllegalStateException(
+                    if (imageJpeg == null) "Failed to process user prompt: $result"
+                    else "Failed to process image prompt: $result (check the local vision model and image format)"
+                )
             }
 
-            Log.i(TAG, "User prompt processed. Generating assistant prompt...")
             _state.value = InferenceEngine.State.Generating
             while (!_cancelGeneration) {
                 generateNextToken()?.let { utf8token ->
                     if (utf8token.isNotEmpty()) emit(utf8token)
                 } ?: break
             }
-            if (_cancelGeneration) {
-                Log.i(TAG, "Assistant generation aborted per requested.")
-            } else {
-                Log.i(TAG, "Assistant generation complete. Awaiting user prompt...")
-            }
             _state.value = InferenceEngine.State.ModelReady
         } catch (e: CancellationException) {
-            Log.i(TAG, "Assistant generation's flow collection cancelled.")
             _state.value = InferenceEngine.State.ModelReady
             throw e
         } catch (e: Exception) {
@@ -264,6 +271,10 @@ internal class InferenceEngineImpl private constructor(
             throw e
         }
     }.flowOn(llamaDispatcher)
+
+    override fun cancelGeneration() {
+        _cancelGeneration = true
+    }
 
     /**
      * Benchmark the model
