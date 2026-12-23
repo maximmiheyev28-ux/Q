@@ -12,8 +12,10 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import java.util.concurrent.Executors
 
 class MainActivity : Activity() {
+    private val ioExecutor = Executors.newSingleThreadExecutor()
     private lateinit var promptInput: EditText
     private lateinit var resultView: TextView
 
@@ -155,8 +157,15 @@ class MainActivity : Activity() {
             if (uri != null) {
                 try {
                     contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    LocalModelStore.saveModel(this, uri)
-                    resultView.text = LocalModelStore.status(this)
+                    resultView.text = "Копирую GGUF-модель во внутреннюю память…"
+                    ioExecutor.execute {
+                        try {
+                            LocalModelStore.saveModel(this, uri)
+                            runOnUiThread { resultView.text = LocalModelStore.status(this) }
+                        } catch (e: Exception) {
+                            runOnUiThread { resultView.text = "Не удалось сохранить модель: " + (e.message ?: "ошибка") }
+                        }
+                    }
                 } catch (e: Exception) {
                     resultView.text = "Не удалось открыть GGUF-файл: " + (e.message ?: "ошибка")
                 }
@@ -199,7 +208,8 @@ class MainActivity : Activity() {
             resultView.text = "Сначала напиши запрос."
             return
         }
-        resultView.text = LocalModelRuntime.generate(this, question)
+        resultView.text = "Загружаю локальную модель и формирую ответ…"
+        LocalModelRuntime.generate(this, question) { text, _ -> runOnUiThread { if (!isFinishing) resultView.text = text } }
     }
     private fun runLocalCommand() {
         val command = promptInput.text.toString().trim()
@@ -213,6 +223,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        ioExecutor.shutdownNow()
         super.onDestroy()
     }
 
