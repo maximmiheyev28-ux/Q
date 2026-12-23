@@ -266,12 +266,12 @@ class MainActivity : Activity() {
     }
 
     private fun analyzeScreen() {
+        val liveContext = LiveScreenCaptureService.latestScreenText()
         val service = MaxAccessibilityService.instance
-        if (service == null) {
-            resultView.text = "Сначала включи службу Max AI в настройках специальных возможностей."
+        if (liveContext.isBlank() && service == null) {
+            resultView.text = "Для разового анализа включи службу специальных возможностей, либо открой Dynamic Island и разреши непрерывный просмотр экрана."
             return
         }
-        val liveContext = LiveScreenCaptureService.latestScreenText()
         if (liveContext.isNotBlank()) {
             resultView.text = "Анализирую последний кадр живого потока…"
             LocalModelRuntime.generate(
@@ -284,7 +284,7 @@ class MainActivity : Activity() {
             return
         }
         resultView.text = "Разовое OCR-распознавание доступно, когда живой поток ещё не включён…"
-        service.captureScreenText { screenText ->
+        service?.captureScreenText { screenText ->
             LocalModelRuntime.generate(
                 this,
                 "Подробно проанализируй текущий экран. Опиши содержимое, важные элементы, текст и доступные действия. Не выполняй действия.",
