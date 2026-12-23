@@ -165,6 +165,13 @@ class LiveScreenCaptureService : Service() {
             }
             cacheVisionFrame(bitmap, now)
 
+            if (LocalModelStore.visionProjectorFile(applicationContext) != null) {
+                bitmap.recycle()
+                MaxOverlayService.updateLiveStatus("ЭКРАН LIVE · кадр готов для локального визуального анализа")
+                isProcessingFrame.set(false)
+                return
+            }
+
             if (!ScreenOcr.isReady(applicationContext)) {
                 val accessibleText = MaxAccessibilityService.instance?.readVisibleText().orEmpty()
                 if (accessibleText.isNotBlank() && !accessibleText.startsWith("Нет доступа")) {
