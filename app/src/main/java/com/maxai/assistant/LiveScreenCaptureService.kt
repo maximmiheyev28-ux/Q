@@ -91,10 +91,11 @@ class LiveScreenCaptureService : Service() {
                 ?: throw IllegalStateException("Android не создал сеанс захвата экрана")
             projection = activeProjection
             captureThread = HandlerThread("MaxAI-ScreenFrames").apply { start() }
-            captureHandler = Handler(captureThread!!.looper)
+            val frameHandler = Handler(captureThread!!.looper)
+            captureHandler = frameHandler
 
-            activeProjection.registerCallback(projectionCallback, captureHandler)
-            startFrameCapture(activeProjection)
+            activeProjection.registerCallback(projectionCallback, frameHandler)
+            startFrameCapture(activeProjection, frameHandler)
             isRunning = true
             MaxOverlayService.updateLiveStatus(
                 if (ScreenOcr.isReady(this)) "ЭКРАН LIVE · OCR работает локально"
@@ -119,7 +120,7 @@ class LiveScreenCaptureService : Service() {
         }
     }
 
-    private fun startFrameCapture(activeProjection: MediaProjection) {
+    private fun startFrameCapture(activeProjection: MediaProjection, frameHandler: Handler) {
         val metrics = DisplayMetrics()
         @Suppress("DEPRECATION")
         (getSystemService(WINDOW_SERVICE) as WindowManager).defaultDisplay.getRealMetrics(metrics)
@@ -132,7 +133,7 @@ class LiveScreenCaptureService : Service() {
 
         val reader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2)
         imageReader = reader
-        reader.setOnImageAvailableListener({ source -> processLatestFrame(source) }, captureHandler)
+        reader.setOnImageAvailableListener({ source -> processLatestFrame(source) }, frameHandler)
 
         virtualDisplay = activeProjection.createVirtualDisplay(
             "MaxAI-LiveScreen",
@@ -142,7 +143,7 @@ class LiveScreenCaptureService : Service() {
             DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
             reader.surface,
             null,
-            captureHandler
+            frameHandler
         ) ?: throw IllegalStateException("Не удалось создать виртуальный экран")
     }
 
