@@ -8,7 +8,7 @@ import kotlin.math.abs
  * stores screenshots; this keeps change detection cheap enough for live mode.
  */
 internal class ScreenChangeDetector {
-    private var previousLuma: IntArray? = null
+    private var baselineLuma: IntArray? = null
 
     data class Result(
         val averageDifference: Float,
@@ -37,25 +37,30 @@ internal class ScreenChangeDetector {
             (red * 3 + green * 6 + blue) / 10
         }
 
-        val previous = previousLuma
-        previousLuma = luma
-        if (previous == null || previous.size != luma.size) return null
+        val baseline = baselineLuma
+        if (baseline == null || baseline.size != luma.size) {
+            baselineLuma = luma
+            return null
+        }
 
         var differenceTotal = 0L
         var changedPixels = 0
         for (index in luma.indices) {
-            val difference = abs(luma[index] - previous[index])
+            val difference = abs(luma[index] - baseline[index])
             differenceTotal += difference
             if (difference >= 20) changedPixels++
         }
 
-        return Result(
+        val result = Result(
             averageDifference = differenceTotal.toFloat() / luma.size,
             changedFraction = changedPixels.toFloat() / luma.size
         )
+        // Keep the last meaningful scene as the baseline, so gradual changes accumulate.
+        if (result.isSignificant) baselineLuma = luma
+        return result
     }
 
     fun reset() {
-        previousLuma = null
+        baselineLuma = null
     }
 }
