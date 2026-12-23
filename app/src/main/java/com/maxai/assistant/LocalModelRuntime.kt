@@ -100,7 +100,7 @@ object LocalModelRuntime {
                             loadedPath = null
                         }
                         throw IllegalStateException(
-                            "Max AI остановил генерацию и выгрузил модель: достигнут защитный порог 4,0 ГБ. Целевой предел процесса — 4,5 ГБ."
+                            "Max AI остановил генерацию и выгрузил модель: достигнут защитный порог 4,5 ГБ. Целевой предел процесса — 5,0 ГБ."
                         )
                     }
                     answer.toString().ifBlank { "Модель не вернула текстовый ответ." }
@@ -130,7 +130,7 @@ object LocalModelRuntime {
             var result = "Автоматическое наблюдение не завершилось."
             try {
                 if (ProcessMemoryGuard.isOverSoftLimit(context)) {
-                    throw IllegalStateException("Автоанализ пропущен: достигнут защитный порог памяти 4,0 ГБ.")
+                    throw IllegalStateException("Автоанализ пропущен: достигнут защитный порог памяти 4,5 ГБ.")
                 }
 
                 val activeEngine = loadEngine(context)
@@ -174,7 +174,7 @@ object LocalModelRuntime {
                         loadedPath = null
                     }
                     throw IllegalStateException(
-                        "Автоанализ остановлен защитой памяти: порог процесса 4,0 ГБ."
+                        "Автоанализ остановлен защитой памяти: порог процесса 4,5 ГБ."
                     )
                 }
                 result = answer.toString().trim().ifBlank { "На экране пока не обнаружено значимых деталей." }
@@ -264,7 +264,7 @@ object LocalModelRuntime {
                 activeEngine.cleanUp()
                 loadedPath = null
                 throw IllegalStateException(
-                    "Модель выгружена: процесс приблизился к защитному порогу 4,0 ГиБ."
+                    "Модель выгружена: процесс приблизился к защитному порогу 4,5 ГиБ."
                 )
             }
 
