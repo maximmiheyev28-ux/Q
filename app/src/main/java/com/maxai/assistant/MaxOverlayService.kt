@@ -332,12 +332,12 @@ class MaxOverlayService : Service() {
     }
 
     private fun analyzeScreen(request: String = "Проанализируй текущий экран: что отображается и что можно сделать?") {
+        val liveContext = LiveScreenCaptureService.latestScreenText()
         val service = MaxAccessibilityService.instance
-        if (service == null) {
-            answerView?.text = "Сначала включи службу Max AI в настройках специальных возможностей."
+        if (liveContext.isBlank() && service == null) {
+            answerView?.text = "Для разового анализа включи службу специальных возможностей, либо открой Dynamic Island и разреши непрерывный просмотр экрана."
             return
         }
-        val liveContext = LiveScreenCaptureService.latestScreenText()
         if (liveContext.isNotBlank()) {
             answerView?.text = "Анализирую последний кадр из живого потока…"
             LocalModelRuntime.generate(this, request, liveContext) { text, _ ->
