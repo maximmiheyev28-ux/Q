@@ -11,6 +11,8 @@ import android.content.pm.ServiceInfo
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.IBinder
 import android.provider.Settings
 import android.text.method.LinkMovementMethod
@@ -277,7 +279,10 @@ class MaxOverlayService : Service() {
             }
         }
 
-        answerView?.text = LocalModelRuntime.generate(this, prompt)
+        answerView?.text = "Загружаю локальную модель и формирую ответ…"
+        LocalModelRuntime.generate(this, prompt) { text, _ ->
+            mainHandler.post { answerView?.text = text }
+        }
     }
 
     fun acceptRecognizedSpeech(text: String) {
