@@ -10,6 +10,8 @@
 #include "chat.h"
 #include "common.h"
 #include "llama.h"
+#include "mtmd.h"
+#include "mtmd-helper.h"
 
 template<class T>
 static std::string join(const std::vector<T> &values, const std::string &delim) {
@@ -28,9 +30,9 @@ constexpr int   N_THREADS_MIN           = 2;
 constexpr int   N_THREADS_MAX           = 4;
 constexpr int   N_THREADS_HEADROOM      = 2;
 
-constexpr int   DEFAULT_CONTEXT_SIZE    = 4096;
+constexpr int   DEFAULT_CONTEXT_SIZE    = 2048;
 constexpr int   OVERFLOW_HEADROOM       = 4;
-constexpr int   BATCH_SIZE              = 256;
+constexpr int   BATCH_SIZE              = 128;
 constexpr float DEFAULT_SAMPLER_TEMP    = 0.3f;
 
 static llama_model                      * g_model;
@@ -38,6 +40,8 @@ static llama_context                    * g_context;
 static common_batch                       g_batch;
 static common_chat_templates_ptr          g_chat_templates;
 static common_sampler                   * g_sampler;
+static mtmd_context                     * g_mtmd_ctx = nullptr;
+static std::string                        g_mmproj_path;
 
 extern "C"
 JNIEXPORT void JNICALL
@@ -58,10 +62,13 @@ Java_com_arm_aichat_internal_InferenceEngineImpl_init(JNIEnv *env, jobject /*unu
 
 extern "C"
 JNIEXPORT jint JNICALL
-Java_com_arm_aichat_internal_InferenceEngineImpl_load(JNIEnv *env, jobject, jstring jmodel_path) {
+Java_com_arm_aichat_internal_InferenceEngineImpl_load(JNIEnv *env, jobject, jstring jmodel_path, jstring jmmproj_path) {
     llama_model_params model_params = llama_model_default_params();
 
     const auto *model_path = env->GetStringUTFChars(jmodel_path, 0);
+    const auto *projector_path = env->GetStringUTFChars(jmmproj_path, 0);
+    g_mmproj_path = projector_path ? projector_path : "";
+    if (projector_path) env->ReleaseStringUTFChars(jmmproj_path, projector_path);
     LOGd("%s: Loading model from: \n%s\n", __func__, model_path);
 
     auto *model = llama_model_load_from_file(model_path, model_params);
@@ -116,6 +123,24 @@ Java_com_arm_aichat_internal_InferenceEngineImpl_prepare(JNIEnv * /*env*/, jobje
     auto *context = init_context(g_model);
     if (!context) { return 1; }
     g_context = context;
+    if (!g_mmproj_path.empty()) {
+        mtmd_context_params vision_params = mtmd_context_params_default();
+        vision_params.use_gpu = false;
+        vision_params.n_threads = 2;
+        vision_params.warmup = false;
+        vision_params.image_min_tokens = 128;
+        vision_params.image_max_tokens = 512;
+        vision_params.batch_max_tokens = 512;
+        g_mtmd_ctx = mtmd_init_from_file(g_mmproj_path.c_str(), g_model, vision_params);
+        if (g_mtmd_ctx == nullptr || !mtmd_support_vision(g_mtmd_ctx)) {
+            LOGe("%s: Failed to initialize the local vision encoder", __func__);
+            if (g_mtmd_ctx != nullptr) { mtmd_free(g_mtmd_ctx); g_mtmd_ctx = nullptr; }
+            llama_free(g_context);
+            g_context = nullptr;
+            return 2;
+        }
+        LOGi("%s: Local vision encoder initialized; max image tokens=512", __func__);
+    }
     g_batch = common_batch(context);
     g_chat_templates = common_chat_templates_init(g_model, "");
     g_sampler = new_sampler(DEFAULT_SAMPLER_TEMP);
@@ -401,6 +426,106 @@ Java_com_arm_aichat_internal_InferenceEngineImpl_processSystemPrompt(
 
 extern "C"
 JNIEXPORT jint JNICALL
+extern "C"
+JNIEXPORT jint JNICALL
+Java_com_arm_aichat_internal_InferenceEngineImpl_processUserPromptWithImage(
+        JNIEnv *env,
+        jobject /*unused*/,
+        jstring juser_prompt,
+        jbyteArray jimage,
+        jint n_predict
+) {
+    if (g_mtmd_ctx == nullptr || jimage == nullptr) {
+        LOGe("%s: Vision input requested without a loaded mmproj model", __func__);
+        return 3;
+    }
+
+    const auto *user_prompt = env->GetStringUTFChars(juser_prompt, nullptr);
+    std::string prompt(user_prompt ? user_prompt : "");
+    if (user_prompt) env->ReleaseStringUTFChars(juser_prompt, user_prompt);
+    if (prompt.empty()) return 1;
+
+    const jsize image_size = env->GetArrayLength(jimage);
+    if (image_size <= 0 || image_size > 8 * 1024 * 1024) {
+        LOGe("%s: Image payload is empty or larger than 8 MiB", __func__);
+        return 4;
+    }
+    jbyte *image_bytes = env->GetByteArrayElements(jimage, nullptr);
+    if (image_bytes == nullptr) return 5;
+
+    auto bitmap_wrapper = mtmd_helper_bitmap_init_from_buf(
+            g_mtmd_ctx,
+            reinterpret_cast<const unsigned char *>(image_bytes),
+            static_cast<size_t>(image_size),
+            false,
+            mtmd_helper_init_opt_default());
+    env->ReleaseByteArrayElements(jimage, image_bytes, JNI_ABORT);
+
+    if (bitmap_wrapper.bitmap == nullptr) {
+        if (bitmap_wrapper.video_ctx != nullptr) mtmd_helper_video_free(bitmap_wrapper.video_ctx);
+        LOGe("%s: Failed to decode image for local vision", __func__);
+        return 6;
+    }
+
+    const bool add_bos = chat_msgs.empty();
+    common_chat_msg new_msg;
+    new_msg.role = ROLE_USER;
+    new_msg.content = prompt + "\n" + mtmd_default_marker();
+    const std::string formatted_prompt = chat_add_and_format(ROLE_USER, new_msg.content);
+
+    mtmd_input_text input_text = {
+        formatted_prompt.data(),
+        formatted_prompt.size(),
+        add_bos,
+        true
+    };
+    const mtmd_bitmap *bitmaps[] = { bitmap_wrapper.bitmap };
+    mtmd_input_chunks *chunks = mtmd_input_chunks_init();
+    if (chunks == nullptr) {
+        mtmd_bitmap_free(bitmap_wrapper.bitmap);
+        if (bitmap_wrapper.video_ctx != nullptr) mtmd_helper_video_free(bitmap_wrapper.video_ctx);
+        chat_msgs.pop_back();
+        return 7;
+    }
+
+    const int32_t tokenize_result = mtmd_tokenize(
+            g_mtmd_ctx, chunks, &input_text, bitmaps, 1);
+    if (tokenize_result != 0) {
+        LOGe("%s: mtmd_tokenize failed with %d", __func__, tokenize_result);
+        mtmd_input_chunks_free(chunks);
+        mtmd_bitmap_free(bitmap_wrapper.bitmap);
+        if (bitmap_wrapper.video_ctx != nullptr) mtmd_helper_video_free(bitmap_wrapper.video_ctx);
+        chat_msgs.pop_back();
+        return 8;
+    }
+
+    llama_pos new_position = current_position;
+    const int32_t eval_result = mtmd_helper_eval_chunks(
+            g_mtmd_ctx,
+            g_context,
+            chunks,
+            current_position,
+            0,
+            BATCH_SIZE,
+            true,
+            &new_position);
+
+    mtmd_input_chunks_free(chunks);
+    mtmd_bitmap_free(bitmap_wrapper.bitmap);
+    if (bitmap_wrapper.video_ctx != nullptr) mtmd_helper_video_free(bitmap_wrapper.video_ctx);
+
+    if (eval_result != 0) {
+        LOGe("%s: multimodal prompt evaluation failed with %d", __func__, eval_result);
+        chat_msgs.pop_back();
+        return 9;
+    }
+
+    current_position = new_position;
+    stop_generation_position = current_position + std::max(0, (int) n_predict);
+    LOGi("%s: image prompt evaluated; context position=%d", __func__, (int)current_position);
+    return 0;
+}
+
 Java_com_arm_aichat_internal_InferenceEngineImpl_processUserPrompt(
         JNIEnv *env,
         jobject /*unused*/,
@@ -549,6 +674,13 @@ Java_com_arm_aichat_internal_InferenceEngineImpl_unload(JNIEnv * /*unused*/, job
     // Reset long-term & short-term states
     reset_long_term_states();
     reset_short_term_states();
+
+    // Free multimodal resources before the text model they reference.
+    if (g_mtmd_ctx != nullptr) {
+        mtmd_free(g_mtmd_ctx);
+        g_mtmd_ctx = nullptr;
+    }
+    g_mmproj_path.clear();
 
     // Free up resources
     if (g_sampler != nullptr) {
