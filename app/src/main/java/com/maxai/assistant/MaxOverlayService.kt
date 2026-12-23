@@ -346,7 +346,7 @@ class MaxOverlayService : Service() {
             return
         }
         answerView?.text = "Жду первый кадр живого потока или выполняю разовое распознавание…"
-        service.captureScreenText { screenText ->
+        service?.captureScreenText { screenText ->
             LocalModelRuntime.generate(this, request, screenText) { text, _ ->
                 mainHandler.post { answerView?.text = text }
             }
