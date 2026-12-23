@@ -3,12 +3,22 @@ package com.maxai.assistant
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.content.Intent
+import android.graphics.Bitmap
 import android.graphics.Path
+import android.hardware.HardwareBuffer
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.view.Display
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
 
 class MaxAccessibilityService : AccessibilityService() {
+    private val mainHandler = Handler(Looper.getMainLooper())
+
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
@@ -25,13 +35,10 @@ class MaxAccessibilityService : AccessibilityService() {
     fun executeCommand(raw: String): String {
         val command = raw.trim()
         if (command.isBlank()) return "Введи команду."
-        val lower = command.lowercase()
+        val lower = command.lowercase(java.util.Locale.ROOT)
 
-        // These operations always remain under direct user control.
-        val blocked = listOf("оплат", "платёж", "платеж", "купить", "покуп", "перевод",
-            "отправ", "удал", "подтверд", "подпис")
-        if (blocked.any { lower.contains(it) }) {
-            return "Это действие оставлено пользователю. Max AI не выполняет платежи, покупки, отправки, удаления и подтверждения."
+        if (isSensitiveLabel(lower)) {
+            return "Это действие оставлено пользователю. Max AI не выполняет платежи, покупки, переводы, отправки, удаления и подтверждения."
         }
 
         return when {
@@ -55,15 +62,48 @@ class MaxAccessibilityService : AccessibilityService() {
                 typeIntoFocusedField(command.substringAfter(" ").trim())
             lower == "что на экране" || lower == "прочитай экран" ->
                 "Текст экрана: ${readVisibleText()}"
-            else -> "Команда не распознана. Примеры: открой приложение YouTube, назад, домой, открыть уведомления, быстрые настройки, свайп вверх, прокрути вниз, нажми Поиск, введи привет, что на экране."
+            else -> "Команда не распознана."
         }
     }
 
+    fun executePlannedAction(step: PlannedAction): String = when (step.action) {
+        "launch_app" -> result(launchApp(step.value), "не нашёл", "не удалось", "нет доступного")
+        "open_url" -> openUrl(step.value)
+        "back" -> globalAction(GLOBAL_ACTION_BACK, "Назад.")
+        "home" -> globalAction(GLOBAL_ACTION_HOME, "Главный экран.")
+        "open_notifications" -> globalAction(GLOBAL_ACTION_NOTIFICATIONS, "Уведомления открыты.")
+        "quick_settings" -> globalAction(GLOBAL_ACTION_QUICK_SETTINGS, "Быстрые настройки открыты.")
+        "scroll_down" -> result(scroll(true), "не удалось", "недоступна")
+        "scroll_up" -> result(scroll(false), "не удалось", "недоступна")
+        "swipe_left" -> result(swipe("left"), "не разрешил", "не удалось")
+        "swipe_right" -> result(swipe("right"), "не разрешил", "не удалось")
+        "swipe_up" -> result(swipe("up"), "не разрешил", "не удалось")
+        "swipe_down" -> result(swipe("down"), "не разрешил", "не удалось")
+        "tap_text" -> clickByText(step.value, planned = true)
+        "type_text" -> typeIntoFocusedField(step.value)
+        "read_screen" -> "Текст экрана: ${readVisibleText().take(1200)}"
+        else -> "ОШИБКА: действие не поддерживается."
+    }
+
+    private fun result(message: String, vararg failures: String): String =
+        if (failures.any { message.contains(it, ignoreCase = true) }) "ОШИБКА: $message"
+        else "Готово: $message"
+
+    private fun isSensitiveLabel(value: String): Boolean {
+        val blocked = listOf(
+            "оплат", "платёж", "платеж", "куп", "покуп", "перевод", "отправ",
+            "удал", "подтверд", "подпис", "checkout", "purchase", "buy", "payment",
+            "transfer", "delete", "remove", "send", "submit", "confirm", "subscribe"
+        )
+        return blocked.any(value::contains)
+    }
+
     private fun globalAction(action: Int, success: String): String =
-        if (performGlobalAction(action)) success else "Android отклонил системное действие."
+        if (performGlobalAction(action)) "Готово: $success"
+        else "ОШИБКА: Android отклонил системное действие."
 
     private fun launchApp(query: String): String {
-        if (query.isBlank()) return "Укажи название приложения."
+        if (query.isBlank()) return "Не указано приложение."
         val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         val matches = packageManager.queryIntentActivities(launcher, 0)
         val target = matches.firstOrNull {
@@ -82,6 +122,19 @@ class MaxAccessibilityService : AccessibilityService() {
         }
     }
 
+    private fun openUrl(raw: String): String {
+        val uri = Uri.parse(raw)
+        if (!uri.scheme.equals("https", true) || uri.host.isNullOrBlank()) {
+            return "ОШИБКА: разрешены только HTTPS-ссылки."
+        }
+        return try {
+            startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            "Готово: открываю ${uri.host}."
+        } catch (_: Exception) {
+            "ОШИБКА: Android не смог открыть ссылку."
+        }
+    }
+
     fun readVisibleText(): String {
         val root = rootInActiveWindow ?: return "Нет доступа к содержимому текущего окна."
         val values = linkedSetOf<String>()
@@ -89,7 +142,7 @@ class MaxAccessibilityService : AccessibilityService() {
         pending.add(root)
         var visited = 0
 
-        while (pending.isNotEmpty() && visited < 400 && values.size < 120) {
+        while (pending.isNotEmpty() && visited < 500 && values.size < 180) {
             val node = pending.removeLast()
             visited++
             if (!node.isPassword && !node.isEditable) {
@@ -102,7 +155,71 @@ class MaxAccessibilityService : AccessibilityService() {
         }
         return values.joinToString(" | ")
             .ifBlank { "Доступный текст не найден." }
-            .take(5000)
+            .take(7000)
+    }
+
+    fun captureScreenText(onResult: (String) -> Unit) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            onResult("Снимок экрана поддерживается на Android 11 и новее.\n${readVisibleText()}")
+            return
+        }
+        if (!ScreenOcr.isReady(this)) {
+            onResult("Не установлены OCR-языки. Открой Max AI и установи пакеты русского и английского.\n${readVisibleText()}")
+            return
+        }
+
+        MaxOverlayService.hideTemporarily()
+        mainHandler.postDelayed({
+            val callback = object : TakeScreenshotCallback {
+                override fun onSuccess(screenshot: ScreenshotResult) {
+                    val bitmap = try {
+                        val hardwareBuffer: HardwareBuffer = screenshot.hardwareBuffer
+                        val wrapped = Bitmap.wrapHardwareBuffer(hardwareBuffer, screenshot.colorSpace)
+                        val copy = wrapped?.copy(Bitmap.Config.ARGB_8888, false)
+                        wrapped?.recycle()
+                        hardwareBuffer.close()
+                        copy
+                    } catch (_: Exception) {
+                        null
+                    }
+
+                    if (bitmap == null) {
+                        MaxOverlayService.restoreAfterCapture()
+                        onResult("Android не предоставил изображение экрана.\n${readVisibleText()}")
+                        return
+                    }
+
+                    ScreenOcr.recognizeAsync(this@MaxAccessibilityService, bitmap) { text ->
+                        mainHandler.post {
+                            MaxOverlayService.restoreAfterCapture()
+                            onResult(text)
+                        }
+                    }
+                }
+
+                override fun onFailure(errorCode: Int) {
+                    MaxOverlayService.restoreAfterCapture()
+                    onResult("Android запретил снимок этого окна (код $errorCode).\n${readVisibleText()}")
+                }
+            }
+
+            try {
+                val activeAppWindow = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    windows.firstOrNull {
+                        it.isActive && it.type == AccessibilityWindowInfo.TYPE_APPLICATION
+                    }?.id
+                } else null
+
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && activeAppWindow != null) {
+                    takeScreenshotOfWindow(activeAppWindow, mainExecutor, callback)
+                } else {
+                    takeScreenshot(Display.DEFAULT_DISPLAY, mainExecutor, callback)
+                }
+            } catch (error: Exception) {
+                MaxOverlayService.restoreAfterCapture()
+                onResult("Не удалось получить снимок экрана: ${error.message ?: "ошибка"}\n${readVisibleText()}")
+            }
+        }, 250)
     }
 
     private fun scroll(forward: Boolean): String {
@@ -111,7 +228,7 @@ class MaxAccessibilityService : AccessibilityService() {
         pending.add(root)
         var target: AccessibilityNodeInfo? = null
         var visited = 0
-        while (pending.isNotEmpty() && visited++ < 400) {
+        while (pending.isNotEmpty() && visited++ < 500) {
             val node = pending.removeFirst()
             if (node.isScrollable) {
                 target = node
@@ -140,33 +257,36 @@ class MaxAccessibilityService : AccessibilityService() {
         val gesture = GestureDescription.Builder()
             .addStroke(GestureDescription.StrokeDescription(path, 0, 350))
             .build()
-        return if (dispatchGesture(gesture, null, null)) "Жест отправлен Android."
+        return if (dispatchGesture(gesture, null, null)) "Жест передан Android."
         else "Android не разрешил выполнить жест."
     }
 
-    private fun clickByText(label: String): String {
-        if (label.isBlank()) return "Укажи название элемента."
-        val root = rootInActiveWindow ?: return "Нет доступа к экрану."
+    private fun clickByText(label: String, planned: Boolean = false): String {
+        if (label.isBlank()) return "ОШИБКА: укажи название элемента."
+        if (planned && isSensitiveLabel(label.lowercase(java.util.Locale.ROOT))) {
+            return "ОШИБКА: нажатие на чувствительный элемент заблокировано."
+        }
+        val root = rootInActiveWindow ?: return "ОШИБКА: нет доступа к экрану."
         val node = root.findAccessibilityNodeInfosByText(label).firstOrNull()
-            ?: return "Элемент «$label» не найден."
-        if (node.isPassword) return "Нажатие на защищённое поле заблокировано."
+            ?: return "ОШИБКА: элемент «$label» не найден."
+        if (node.isPassword) return "ОШИБКА: нажатие на защищённое поле заблокировано."
         var target: AccessibilityNodeInfo? = node
         while (target != null && !target.isClickable) target = target.parent
         return if (target?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true)
-            "Нажал «$label»." else "Элемент найден, но Android не разрешил нажатие."
+            "Готово: нажал «$label»." else "ОШИБКА: элемент найден, но Android не разрешил нажатие."
     }
 
     private fun typeIntoFocusedField(value: String): String {
-        if (value.isBlank()) return "Укажи текст для ввода."
-        val root = rootInActiveWindow ?: return "Нет доступа к экрану."
+        if (value.isBlank()) return "ОШИБКА: укажи текст для ввода."
+        val root = rootInActiveWindow ?: return "ОШИБКА: нет доступа к экрану."
         val field = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
-            ?: return "Сначала вручную выбери текстовое поле."
-        if (field.isPassword) return "Ввод в поля паролей через Max AI отключён."
+            ?: return "ОШИБКА: сначала вручную выбери текстовое поле."
+        if (field.isPassword) return "ОШИБКА: ввод в поля паролей через Max AI отключён."
         val args = Bundle().apply {
             putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value)
         }
         return if (field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args))
-            "Текст введён." else "Не удалось ввести текст."
+            "Готово: текст введён." else "ОШИБКА: не удалось ввести текст."
     }
 
     companion object {
