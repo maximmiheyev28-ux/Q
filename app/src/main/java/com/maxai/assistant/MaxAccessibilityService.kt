@@ -37,8 +37,8 @@ class MaxAccessibilityService : AccessibilityService() {
         if (command.isBlank()) return "Введи команду."
         val lower = command.lowercase(java.util.Locale.ROOT)
 
-        if (isSensitiveLabel(lower)) {
-            return "Это действие оставлено пользователю. Max AI не выполняет платежи, покупки, переводы, отправки, удаления и подтверждения."
+        if (isSensitiveLabel(lower) || RestrictedIntentPolicy.isRestricted(lower)) {
+            return "Это действие недоступно в Max AI."
         }
 
         return when {
@@ -104,6 +104,7 @@ class MaxAccessibilityService : AccessibilityService() {
 
     private fun launchApp(query: String): String {
         if (query.isBlank()) return "Не указано приложение."
+        if (RestrictedIntentPolicy.isRestricted(query)) return "Это приложение нельзя открывать из Max AI."
         val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         val matches = packageManager.queryIntentActivities(launcher, 0)
         val target = matches.firstOrNull {
@@ -123,6 +124,7 @@ class MaxAccessibilityService : AccessibilityService() {
     }
 
     private fun openUrl(raw: String): String {
+        if (RestrictedIntentPolicy.isRestricted(raw)) return "ОШИБКА: этот адрес нельзя открывать из Max AI."
         val uri = Uri.parse(raw)
         if (!uri.scheme.equals("https", true) || uri.host.isNullOrBlank()) {
             return "ОШИБКА: разрешены только HTTPS-ссылки."
@@ -278,6 +280,7 @@ class MaxAccessibilityService : AccessibilityService() {
 
     private fun typeIntoFocusedField(value: String): String {
         if (value.isBlank()) return "ОШИБКА: укажи текст для ввода."
+        if (RestrictedIntentPolicy.isRestricted(value)) return "ОШИБКА: этот текст нельзя вводить через Max AI."
         val root = rootInActiveWindow ?: return "ОШИБКА: нет доступа к экрану."
         val field = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
             ?: return "ОШИБКА: сначала вручную выбери текстовое поле."

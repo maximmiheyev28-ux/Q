@@ -19,9 +19,15 @@ data class ActionPlan(
     val summary: String,
     val steps: List<PlannedAction>
 ) {
+    val isExecutable: Boolean get() = steps.isNotEmpty()
+
     fun preview(): String = buildString {
         append(summary.ifBlank { "План выполнения" })
         append("\n\n")
+        if (steps.isEmpty()) {
+            append("Безопасный автоматический план не сформирован. Ничего не будет выполнено.")
+            return@buildString
+        }
         steps.forEachIndexed { index, step ->
             append(index + 1).append(". ").append(stepDescription(step))
             if (step.reason.isNotBlank()) append("\n   ").append(step.reason)
@@ -57,7 +63,7 @@ object ActionPlanParser {
         "scroll_down", "scroll_up", "swipe_left", "swipe_right", "swipe_up", "swipe_down",
         "tap_text", "type_text", "read_screen", "wait"
     )
-    private val dangerousLabels = listOf(
+    private val sensitiveLabels = listOf(
         "оплат", "платёж", "платеж", "куп", "покуп", "перевод", "отправ",
         "удал", "подтверд", "подпис", "checkout", "purchase", "buy", "payment",
         "transfer", "delete", "remove", "send", "submit", "confirm", "subscribe"
@@ -69,9 +75,10 @@ object ActionPlanParser {
         require(start >= 0 && end > start) { "Модель не вернула JSON-план. Повтори запрос." }
         val root = JSONObject(raw.substring(start, end + 1))
         val summary = root.optString("summary", "План выполнения").take(240)
+        require(!RestrictedIntentPolicy.isRestricted(summary)) { RestrictedIntentPolicy.denialMessage() }
         val array = root.optJSONArray("steps")
             ?: throw IllegalArgumentException("В плане нет массива steps.")
-        require(array.length() in 1..7) { "Допускается от 1 до 7 шагов. Уточни задачу." }
+        require(array.length() in 0..7) { "Допускается от 0 до 7 шагов. Уточни задачу." }
 
         val steps = ArrayList<PlannedAction>(array.length())
         for (index in 0 until array.length()) {
@@ -81,6 +88,7 @@ object ActionPlanParser {
             val value = item.optString("value", "").trim()
             val reason = item.optString("reason", "").trim().take(140)
             require(action in allowedActions) { "Недопустимое действие в шаге ${index + 1}: $action" }
+            require(!RestrictedIntentPolicy.isRestricted(value)) { RestrictedIntentPolicy.denialMessage() }
 
             when (action) {
                 "launch_app" -> require(value.isNotBlank() && value.length <= 80) {
@@ -94,7 +102,7 @@ object ActionPlanParser {
                 }
                 "tap_text" -> {
                     require(value.isNotBlank() && value.length <= 80) { "Некорректная цель нажатия." }
-                    require(dangerousLabels.none { value.lowercase().contains(it) }) {
+                    require(sensitiveLabels.none { value.lowercase().contains(it) }) {
                         "План пытается нажать чувствительную кнопку. Этот шаг заблокирован."
                     }
                 }
@@ -123,6 +131,10 @@ object ActionPlanRunner {
         plan: ActionPlan,
         onUpdate: (String, Boolean) -> Unit
     ) {
+        if (!plan.isExecutable) {
+            onUpdate("План пустой. Ничего не выполнялось.", true)
+            return
+        }
         scope.launch {
             val report = StringBuilder()
             var completed = 0
@@ -141,10 +153,10 @@ object ActionPlanRunner {
                 onUpdate(report.toString(), false)
                 if (result.startsWith("ОШИБКА:")) break
                 completed++
-                if (step.action != "wait") delay(350)
+                if (step.action != "wait") delay(450)
             }
             val finalText = if (completed == plan.steps.size) {
-                "План завершён. Выполнено шагов: $completed из ${plan.steps.size}.\n\n$report"
+                "План обработан. Шагов выполнено без ошибки: $completed из ${plan.steps.size}.\n\n$report"
             } else {
                 "План остановлен после $completed из ${plan.steps.size} шагов.\n\n$report"
             }
