@@ -2,36 +2,24 @@ package com.maxai.assistant
 
 import android.content.Context
 import android.net.Uri
+import android.os.StatFs
 import android.provider.OpenableColumns
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
 import java.io.IOException
 
-data class LocalModelInfo(val name: String, val sizeBytes: Long)
+data class LocalModelInfo(val name: String, val sizeBytes: Long, val file: File)
 
 object LocalModelStore {
     private const val PREFS = "max_ai_local_model"
-    private const val KEY_URI = "model_uri"
+    private const val KEY_PATH = "model_path"
     private const val KEY_NAME = "model_name"
     private const val KEY_SIZE = "model_size"
 
+    /** Copies a user-selected GGUF into private app storage so native code can mmap it. */
     fun saveModel(context: Context, uri: Uri): LocalModelInfo {
         val resolver = context.contentResolver
-        val header = resolver.openInputStream(uri)?.use { input ->
-            ByteArray(4).also { bytes ->
-                var offset = 0
-                while (offset < bytes.size) {
-                    val count = input.read(bytes, offset, bytes.size - offset)
-                    if (count < 0) break
-                    offset += count
-                }
-                if (offset != 4) throw IOException("Файл слишком короткий.")
-            }
-        } ?: throw IOException("Не удалось прочитать файл.")
-
-        if (header[0] != 71.toByte() || header[1] != 71.toByte() ||
-            header[2] != 85.toByte() || header[3] != 70.toByte()) {
-            throw IOException("Это не GGUF-файл. Выбери модель с расширением .gguf.")
-        }
-
         var name = "local-model.gguf"
         var size = -1L
         resolver.query(uri, null, null, null, null)?.use { cursor ->
@@ -42,34 +30,77 @@ object LocalModelStore {
                 if (sizeIndex >= 0 && !cursor.isNull(sizeIndex)) size = cursor.getLong(sizeIndex)
             }
         }
-        val info = LocalModelInfo(name, size)
+        if (!name.endsWith(".gguf", ignoreCase = true)) {
+            throw IOException("Выбранный файл должен иметь расширение .gguf.")
+        }
+        if (size > 0) {
+            val available = StatFs(context.filesDir.absolutePath).availableBytes
+            if (available < size + 256L * 1024L * 1024L) {
+                throw IOException("Недостаточно свободного места для копирования модели.")
+            }
+        }
+
+        val modelsDir = File(context.filesDir, "models").apply {
+            if (!exists() && !mkdirs()) throw IOException("Не удалось создать папку моделей.")
+        }
+        val safeName = name.replace(Regex("[^A-Za-z0-9._-]"), "_").take(100)
+        val target = File(modelsDir, safeName)
+        val temp = File(modelsDir, "$safeName.part")
+
+        resolver.openInputStream(uri)?.use { input ->
+            val header = ByteArray(4)
+            var read = 0
+            while (read < header.size) {
+                val n = input.read(header, read, header.size - read)
+                if (n < 0) break
+                read += n
+            }
+            if (read != 4 || header[0] != 71.toByte() || header[1] != 71.toByte() ||
+                header[2] != 85.toByte() || header[3] != 70.toByte()) {
+                throw IOException("Файл не прошёл проверку GGUF.")
+            }
+            FileOutputStream(temp).use { output ->
+                output.write(header)
+                input.copyTo(output, 1024 * 1024)
+                output.fd.sync()
+            }
+        } ?: throw IOException("Не удалось открыть выбранный файл.")
+
+        if (size > 0 && temp.length() != size) {
+            temp.delete()
+            throw IOException("Размер скопированного файла не совпадает с исходным.")
+        }
+        if (target.exists() && !target.delete()) {
+            temp.delete()
+            throw IOException("Не удалось заменить предыдущую модель.")
+        }
+        if (!temp.renameTo(target)) {
+            temp.delete()
+            throw IOException("Не удалось сохранить модель во внутреннюю память.")
+        }
+
+        val info = LocalModelInfo(name, target.length(), target)
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putString(KEY_URI, uri.toString())
+            .putString(KEY_PATH, target.absolutePath)
             .putString(KEY_NAME, info.name)
             .putLong(KEY_SIZE, info.sizeBytes)
             .apply()
         return info
     }
 
-    fun uri(context: Context): Uri? =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getString(KEY_URI, null)?.let(Uri::parse)
+    fun modelFile(context: Context): File? {
+        val path = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_PATH, null) ?: return null
+        return File(path).takeIf { it.isFile && it.canRead() }
+    }
 
     fun status(context: Context): String {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val name = prefs.getString(KEY_NAME, null) ?: return "Модель не выбрана."
         val size = prefs.getLong(KEY_SIZE, -1L)
         val sizeText = if (size > 0) " · %.2f ГБ".format(size / 1_073_741_824.0) else ""
-        return "Выбрана: $name$sizeText. GGUF проверен; локальный движок ещё не подключён."
-    }
-}
-
-/** No cloud fallback: requests remain on-device until a native inference backend is installed. */
-object LocalModelRuntime {
-    fun generate(context: Context, prompt: String): String {
-        if (LocalModelStore.uri(context) == null) {
-            return "Сначала выбери GGUF-модель в настройках Max AI."
-        }
-        return "GGUF-модель выбрана, но движок локального инференса пока не подключён. Запрос не отправлялся в интернет."
+        val ready = modelFile(context) != null
+        return if (ready) "Модель сохранена: $name$sizeText. Готова к локальной загрузке."
+        else "Файл модели недоступен. Выбери GGUF ещё раз."
     }
 }
