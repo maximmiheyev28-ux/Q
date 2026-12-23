@@ -54,7 +54,7 @@ class MainActivity : Activity() {
         }, match())
         page.addView(actionButton("Выбрать GGUF-модель") { chooseModel() }, marginTop())
         page.addView(TextView(this).apply {
-            text = "Модель хранится отдельным файлом на устройстве. Max AI проверяет формат и сохраняет доступ к нему. Для генерации ответов нужен локальный движок; облачный ИИ не используется."
+            text = "Модель хранится отдельным файлом на устройстве. Max AI проверяет формат и сохраняет доступ к нему. Ответы генерируются локально через llama.cpp; облачный ИИ не используется."
             textSize = 12f
             setTextColor(0xFF8F9DB3.toInt())
             setPadding(0, dp(8), 0, dp(18))
