@@ -37,6 +37,7 @@ class MaxOverlayService : Service() {
     private var draft = ""
     private var pendingPlan: ActionPlan? = null
     private var planRunning = false
+    private var liveStatusView: TextView? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -137,6 +138,7 @@ class MaxOverlayService : Service() {
             setOnClickListener {
                 expanded = true
                 renderOverlay()
+                startLiveCaptureFromIsland()
             }
         }
     }
@@ -162,10 +164,19 @@ class MaxOverlayService : Service() {
         header.addView(smallButton("—") {
             draft = promptInput?.text?.toString().orEmpty()
             expanded = false
+            stopService(Intent(this@MaxOverlayService, LiveScreenCaptureService::class.java))
             renderOverlay()
         })
         header.addView(smallButton("×") { stopSelf() })
         panel.addView(header)
+
+        liveStatusView = TextView(this).apply {
+            text = if (LiveScreenCaptureService.isRunning) "ЭКРАН LIVE · наблюдение активно" else "ЭКРАН: ожидание нажатия на остров"
+            textSize = 11f
+            setTextColor(0xFF7DD3FC.toInt())
+            setPadding(0, dp(2), 0, dp(8))
+        }
+        panel.addView(liveStatusView)
 
         promptInput = EditText(this).apply {
             hint = "Спроси или опиши задачу…"
@@ -261,6 +272,21 @@ class MaxOverlayService : Service() {
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 
+    private fun startLiveCaptureFromIsland() {
+        if (LiveScreenCaptureService.isRunning) {
+            updateLiveStatus("ЭКРАН LIVE · наблюдение уже активно")
+            return
+        }
+        updateLiveStatus("Запрашиваю разрешение Android на просмотр экрана…")
+        try {
+            startActivity(Intent(this, ScreenCapturePermissionActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            })
+        } catch (error: Exception) {
+            updateLiveStatus("Не удалось открыть запрос разрешения: ${error.message ?: "ошибка"}")
+        }
+    }
+
     private fun launchSpeechCapture() {
         try {
             startActivity(Intent(this, SpeechCaptureActivity::class.java).apply {
@@ -298,7 +324,8 @@ class MaxOverlayService : Service() {
         }
 
         answerView?.text = "Загружаю локальную модель и формирую ответ…"
-        val screenText = localService?.readVisibleText().orEmpty()
+        val screenText = LiveScreenCaptureService.latestScreenText()
+            .ifBlank { localService?.readVisibleText().orEmpty() }
         LocalModelRuntime.generate(this, prompt, screenText) { text, _ ->
             mainHandler.post { answerView?.text = text }
         }
@@ -310,7 +337,15 @@ class MaxOverlayService : Service() {
             answerView?.text = "Сначала включи службу Max AI в настройках специальных возможностей."
             return
         }
-        answerView?.text = "Делаю снимок и распознаю экран локально…"
+        val liveContext = LiveScreenCaptureService.latestScreenText()
+        if (liveContext.isNotBlank()) {
+            answerView?.text = "Анализирую последний кадр из живого потока…"
+            LocalModelRuntime.generate(this, request, liveContext) { text, _ ->
+                mainHandler.post { answerView?.text = text }
+            }
+            return
+        }
+        answerView?.text = "Жду первый кадр живого потока или выполняю разовое распознавание…"
         service.captureScreenText { screenText ->
             LocalModelRuntime.generate(this, request, screenText) { text, _ ->
                 mainHandler.post { answerView?.text = text }
@@ -334,7 +369,8 @@ class MaxOverlayService : Service() {
         planControls?.visibility = View.GONE
         runPlanButton?.isEnabled = true
         answerView?.text = "Локальная модель анализирует задачу и текущий экран…"
-        service.captureScreenText { screenText ->
+        val liveContext = LiveScreenCaptureService.latestScreenText()
+        val startPlanning: (String) -> Unit = { screenText ->
             LocalModelRuntime.createPlan(this, task, screenText) { text, complete ->
                 mainHandler.post {
                     answerView?.text = if (complete) {
@@ -346,14 +382,16 @@ class MaxOverlayService : Service() {
                             plan.preview()
                         } catch (error: Exception) {
                             planControls?.visibility = View.GONE
-                            "Не удалось подготовить безопасный план: ${error.message ?: "ошибка формата"}\n\nОтвет модели:\n$text"
+                            "Не удалось подготовить безопасный план: ${error.message ?: "ошибка формата"}\\n\\nОтвет модели:\\n$text"
                         }
                     } else {
-                        "Составляю план локально…\n$text"
+                        "Составляю план локально…\\n$text"
                     }
                 }
             }
         }
+        if (liveContext.isNotBlank()) startPlanning(liveContext)
+        else service.captureScreenText(startPlanning)
     }
 
     private fun runPendingPlan() {
@@ -399,6 +437,7 @@ class MaxOverlayService : Service() {
     override fun onDestroy() {
         overlayView?.let { try { windowManager.removeView(it) } catch (_: Exception) {} }
         overlayView = null
+        stopService(Intent(this, LiveScreenCaptureService::class.java))
         if (current === this) current = null
         super.onDestroy()
     }
@@ -421,6 +460,12 @@ class MaxOverlayService : Service() {
 
         fun restoreAfterCapture() {
             current?.mainHandler?.post { current?.overlayView?.visibility = View.VISIBLE }
+        }
+
+        fun updateLiveStatus(text: String) {
+            current?.mainHandler?.post {
+                current?.liveStatusView?.text = text
+            }
         }
 
         fun deliverVoiceResult(text: String) {
