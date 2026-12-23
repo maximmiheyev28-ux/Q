@@ -16,7 +16,6 @@ import java.util.concurrent.Executors
 
 class MainActivity : Activity() {
     private val worker = Executors.newSingleThreadExecutor()
-    private lateinit var keyInput: EditText
     private lateinit var promptInput: EditText
     private lateinit var resultView: TextView
 
@@ -46,27 +45,20 @@ class MainActivity : Activity() {
             setPadding(0, dp(8), 0, dp(18))
         }, match())
 
-        page.addView(sectionTitle("Подключение ИИ"), match())
-        keyInput = EditText(this).apply {
-            hint = "Gemini API key"
-            setSingleLine(true)
-            setTextColor(0xFFF4F7FF.toInt())
-            setHintTextColor(0xFF8090A8.toInt())
-            setBackgroundColor(0xFF172235.toInt())
-            setPadding(dp(12), dp(10), dp(12), dp(10))
-            inputType = 129
-            SecureApiKeyStore.load(this@MainActivity)?.let { setText(it) }
-        }
-        page.addView(keyInput, match())
-
-        page.addView(actionButton("Сохранить защищённый ключ") { saveKey() }, marginTop())
+        page.addView(sectionTitle("Локальная модель"), match())
         page.addView(TextView(this).apply {
-            text = "Ключ шифруется Android Keystore на устройстве и не попадает в GitHub. Google Search включён по умолчанию в плавающей панели; доступность и стоимость поиска зависят от лимитов аккаунта Google."
+            text = LocalModelStore.status(this@MainActivity)
+            textSize = 13f
+            setTextColor(0xFFB4C0D4.toInt())
+            setPadding(0, dp(4), 0, dp(8))
+        }, match())
+        page.addView(actionButton("Выбрать GGUF-модель") { chooseModel() }, marginTop())
+        page.addView(TextView(this).apply {
+            text = "Модель хранится отдельным файлом на устройстве. Max AI проверяет формат и сохраняет доступ к нему. Для генерации ответов нужен локальный движок; облачный ИИ не используется."
             textSize = 12f
             setTextColor(0xFF8F9DB3.toInt())
             setPadding(0, dp(8), 0, dp(18))
         }, match())
-
         page.addView(sectionTitle("Плавающая панель"), match())
         page.addView(actionButton("Запустить Max AI поверх приложений") { enableOverlayAndStart() }, marginTop())
         page.addView(actionButton("Остановить плавающую панель") {
@@ -140,20 +132,6 @@ class MainActivity : Activity() {
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 
-    private fun saveKey() {
-        val key = keyInput.text.toString().trim()
-        if (key.isBlank()) {
-            resultView.text = "Вставь API key перед сохранением."
-            return
-        }
-        try {
-            SecureApiKeyStore.save(this, key)
-            resultView.text = "Ключ сохранён в зашифрованном виде на этом устройстве."
-        } catch (e: Exception) {
-            resultView.text = "Не удалось сохранить ключ: " + (e.message ?: "ошибка Android Keystore")
-        }
-    }
-
     private fun enableOverlayAndStart() {
         if (!Settings.canDrawOverlays(this)) {
             val intent = Intent(
@@ -174,6 +152,17 @@ class MainActivity : Activity() {
         if (requestCode == REQUEST_OVERLAY && Settings.canDrawOverlays(this)) {
             MaxOverlayService.start(this)
             resultView.text = "Разрешение получено. Плавающая панель запущена."
+        } else if (requestCode == REQUEST_MODEL && resultCode == RESULT_OK) {
+            val uri = data?.data
+            if (uri != null) {
+                try {
+                    contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    LocalModelStore.import(this, uri)
+                    resultView.text = LocalModelStore.status(this)
+                } catch (e: Exception) {
+                    resultView.text = "Не удалось открыть GGUF-файл: " + (e.message ?: "ошибка")
+                }
+            }
         } else if (requestCode == REQUEST_VOICE && resultCode == RESULT_OK) {
             val words = data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
             if (!words.isNullOrBlank()) {
@@ -197,30 +186,23 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun askAi() {
-        val key = SecureApiKeyStore.load(this)
-        if (key.isNullOrBlank()) {
-            resultView.text = "Сначала сохрани Gemini API key."
-            return
+    private fun chooseModel() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
         }
+        startActivityForResult(intent, REQUEST_MODEL)
+    }
+
+    private fun askAi() {
         val question = promptInput.text.toString().trim()
         if (question.isBlank()) {
             resultView.text = "Сначала напиши запрос."
             return
         }
-
-        resultView.text = "Max AI ищет информацию и готовит ответ…"
-        val screen = MaxAccessibilityService.instance?.readVisibleText().orEmpty()
-        worker.execute {
-            val answer = try {
-                GeminiClient.ask(key, question, screen, true).displayText
-            } catch (e: Exception) {
-                "Ошибка запроса: " + (e.message ?: "неизвестная ошибка")
-            }
-            runOnUiThread { resultView.text = answer }
-        }
+        resultView.text = LocalModelRuntime.generate(this, question)
     }
-
     private fun runLocalCommand() {
         val command = promptInput.text.toString().trim()
         if (command.isBlank()) {
@@ -240,5 +222,6 @@ class MainActivity : Activity() {
     companion object {
         private const val REQUEST_OVERLAY = 710
         private const val REQUEST_VOICE = 711
+        private const val REQUEST_MODEL = 712
     }
 }
