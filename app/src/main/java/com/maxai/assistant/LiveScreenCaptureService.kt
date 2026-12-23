@@ -239,8 +239,8 @@ class LiveScreenCaptureService : Service() {
      * Keep only the newest compressed frame in memory. It is passed to the local
      * vision encoder only after the user asks a question; no frame is persisted.
      */
-    private fun cacheVisionFrame(source: Bitmap, capturedAt: Long) {
-        if (LocalModelStore.visionProjectorFile(applicationContext) == null) return
+    private fun cacheVisionFrame(source: Bitmap, capturedAt: Long): ByteArray? {
+        if (LocalModelStore.visionProjectorFile(applicationContext) == null) return null
         val longest = maxOf(source.width, source.height)
         val scale = minOf(1f, 1024f / longest.toFloat())
         val frame = if (scale < 1f) {
@@ -253,13 +253,12 @@ class LiveScreenCaptureService : Service() {
         } else source
         try {
             val stream = ByteArrayOutputStream()
-            if (frame.compress(Bitmap.CompressFormat.JPEG, 68, stream)) {
-                val bytes = stream.toByteArray()
-                if (bytes.size <= 2 * 1024 * 1024) {
-                    latestVisionFrameJpeg = bytes
-                    latestVisionFrameAt = capturedAt
-                }
-            }
+            if (!frame.compress(Bitmap.CompressFormat.JPEG, 68, stream)) return null
+            val bytes = stream.toByteArray()
+            if (bytes.isEmpty() || bytes.size > 2 * 1024 * 1024) return null
+            latestVisionFrameJpeg = bytes
+            latestVisionFrameAt = capturedAt
+            return bytes
         } finally {
             if (frame !== source && !frame.isRecycled) frame.recycle()
         }
