@@ -326,14 +326,23 @@ class MaxOverlayService : Service() {
         answerView?.text = "Загружаю локальную модель и формирую ответ…"
         val screenText = LiveScreenCaptureService.latestScreenText()
             .ifBlank { localService?.readVisibleText().orEmpty() }
-        LocalModelRuntime.generate(this, prompt, screenText) { text, _ ->
+        val liveFrame = LiveScreenCaptureService.latestVisionFrame()
+        LocalModelRuntime.generate(this, prompt, screenText, imageJpeg = liveFrame) { text, _ ->
             mainHandler.post { answerView?.text = text }
         }
     }
 
     private fun analyzeScreen(request: String = "Проанализируй текущий экран: что отображается и что можно сделать?") {
         val liveContext = LiveScreenCaptureService.latestScreenText()
+        val liveFrame = LiveScreenCaptureService.latestVisionFrame()
         val service = MaxAccessibilityService.instance
+        if (liveFrame != null && LocalModelStore.visionProjectorFile(this) != null) {
+            answerView?.text = "Анализирую последний кадр мультимодальной моделью…"
+            LocalModelRuntime.generate(this, request, liveContext, imageJpeg = liveFrame) { text, _ ->
+                mainHandler.post { answerView?.text = text }
+            }
+            return
+        }
         if (liveContext.isBlank() && service == null) {
             answerView?.text = "Для разового анализа включи службу специальных возможностей, либо открой Dynamic Island и разреши непрерывный просмотр экрана."
             return
