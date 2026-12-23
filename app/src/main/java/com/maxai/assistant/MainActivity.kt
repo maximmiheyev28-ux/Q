@@ -12,10 +12,8 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
-import java.util.concurrent.Executors
 
 class MainActivity : Activity() {
-    private val worker = Executors.newSingleThreadExecutor()
     private lateinit var promptInput: EditText
     private lateinit var resultView: TextView
 
@@ -215,7 +213,6 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
-        worker.shutdownNow()
         super.onDestroy()
     }
 
