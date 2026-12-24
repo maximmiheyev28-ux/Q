@@ -1,4 +1,0 @@
-<resources>
-    <string name="app_name">Max AI</string>
-    <string name="accessibility_description">Max AI reads visible accessible interface labels and performs actions explicitly requested by the user.</string>
-</resources>
